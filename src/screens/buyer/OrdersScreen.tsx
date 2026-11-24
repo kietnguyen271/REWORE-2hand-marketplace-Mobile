@@ -111,7 +111,7 @@ export function OrdersScreen({ role = 'buyer' }: { role?: 'buyer' | 'seller' }) 
               ))}
             </View>
             {role === 'buyer' && order.status === 'SHIPPED' ? (
-              <AppButton title="Da nhan duoc hang" onPress={() => updateStatus(order, 'DELIVERED')} />
+              <AppButton title="Da nhan hang, hoan tat" onPress={() => updateStatus(order, 'COMPLETED')} />
             ) : null}
             {role === 'seller' && order.status === 'PENDING' ? (
               <AppButton title="Xac nhan don" onPress={() => updateStatus(order, 'CONFIRMED')} />
