@@ -34,3 +34,8 @@ export function setAuthToken(token: string | null) {
 export function dataOf<T>(response: { data: T }) {
   return response.data;
 }
+
+/** Token hiện tại (đồng bộ) cho lớp API dùng fetch ở src/api/rewore.ts. */
+export function getAuthToken() {
+  return authToken;
+}

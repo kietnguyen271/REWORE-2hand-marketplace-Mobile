@@ -1,3 +1,3 @@
-import { ChatScreen } from '@/screens/buyer/ChatScreen';
+import { ChatListScreen } from '@/screens/buyer/ChatListScreen';
 
-export default ChatScreen;
+export default ChatListScreen;

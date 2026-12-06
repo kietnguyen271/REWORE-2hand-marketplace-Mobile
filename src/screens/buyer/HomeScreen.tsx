@@ -27,165 +27,24 @@ import {
   Search,
   SlidersHorizontal,
 } from 'lucide-react-native';
-import { productsApi } from '@/api/endpoints';
+import { auctionsApi, productsApi, sellerDisplayName, wishlistApi, type Auction, type Product } from '@/api/rewore';
+import { storiesApi, type StoryGroup } from '@/api/stories';
+import { StoryViewer } from '@/components/StoryViewer';
+import { formatCountdown, useNow } from '@/hooks/useNow';
+import { imageUrl } from '@/utils/rewore';
 import { GateModal } from '@/components/GateModal';
 import { colors } from '@/components/theme';
 import { useAuthStore } from '@/stores/authStore';
-import type { Product } from '@/types/domain';
-import { firstProductImage } from '@/utils/images';
-import { formatVnd, normalizeList } from '@/utils/format';
+import { formatVnd } from '@/utils/format';
 
 const { width: SW } = Dimensions.get('window');
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 
-const STORIES = [
-  {
-    id: 's1',
-    label: "Tonight's Drop",
-    ring: '#974226',
-    img: 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=120&h=120&fit=crop&crop=center',
-  },
-  {
-    id: 's2',
-    label: 'Live Auctions',
-    ring: '#ba1a1a',
-    img: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=120&h=120&fit=crop&crop=center',
-  },
-  {
-    id: 's3',
-    label: 'Y2K Revival',
-    ring: '#DBC1B9',
-    img: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=120&h=120&fit=crop&crop=face',
-  },
-  {
-    id: 's4',
-    label: 'Cozy Knits',
-    ring: '#DBC1B9',
-    img: 'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=120&h=120&fit=crop&crop=center',
-  },
-  {
-    id: 's5',
-    label: 'Archive 90s',
-    ring: '#DBC1B9',
-    img: 'https://images.unsplash.com/photo-1539109136881-3be0616acf4b?w=120&h=120&fit=crop&crop=center',
-  },
-];
-
-const LIVE_AUCTIONS = [
-  {
-    id: 'a1',
-    title: 'Saint Laurent Trench',
-    price: 4200000,
-    watchers: 34,
-    timer: '08m 14s',
-    img: 'https://images.unsplash.com/photo-1559181567-c3190ca9be23?w=400&h=500&fit=crop&crop=center',
-  },
-  {
-    id: 'a2',
-    title: 'Burberry Check Scarf',
-    price: 1850000,
-    watchers: 19,
-    timer: '14m 20s',
-    img: 'https://images.unsplash.com/photo-1601924994987-69e26d50dc26?w=400&h=500&fit=crop&crop=center',
-  },
-  {
-    id: 'a3',
-    title: 'Prada Tessuto Bag',
-    price: 3100000,
-    watchers: 42,
-    timer: '21m 05s',
-    img: 'https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=400&h=500&fit=crop&crop=center',
-  },
-];
-
-const DROPS = [
-  {
-    id: 'd1',
-    title: 'Parisian Tailoring',
-    sub: 'Curated 14 Archival Pieces',
-    timer: 'Drops in 02:45:10',
-    img: 'https://images.unsplash.com/photo-1529139574466-a303027614b2?w=400&h=200&fit=crop&crop=center',
-  },
-  {
-    id: 'd2',
-    title: '1990s Italian Knitwear',
-    sub: 'Milanese Private Estate',
-    timer: 'Drops in 2d 14h',
-    img: 'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=400&h=200&fit=crop&crop=center',
-  },
-  {
-    id: 'd3',
-    title: 'Tokyo Selvedge Denim',
-    sub: 'Archival Rare Washes',
-    timer: 'Drops in 4d 08h',
-    img: 'https://images.unsplash.com/photo-1541099649105-f69ad21f3246?w=400&h=200&fit=crop&crop=center',
-  },
-];
-
-const FALLBACK_FOR_YOU: Product[] = [
-  {
-    id: 'fy1',
-    title: 'Leather Bomber',
-    description: '',
-    price: 3400000,
-    images: ['https://images.unsplash.com/photo-1551028719-00167b16eac5?w=300&h=380&fit=crop&crop=center'],
-    category: 'jackets',
-    condition: 'GOOD',
-    status: 'AVAILABLE',
-    size: 'M',
-    brand: 'Old Soul Studio',
-    seller: { shopName: 'Old Soul Studio', avatar: '' },
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'fy2',
-    title: '1993 Deadstock 501',
-    description: '',
-    price: 1800000,
-    images: ['https://images.unsplash.com/photo-1542272604-787c3835535d?w=300&h=380&fit=crop&crop=center'],
-    category: 'denim',
-    condition: 'LIKE_NEW',
-    status: 'AVAILABLE',
-    size: 'W30 L32',
-    brand: 'Maison Rework',
-    seller: { shopName: 'Maison Rework', avatar: '' },
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'fy3',
-    title: 'Chunky Cardigan',
-    description: '',
-    price: 2150000,
-    images: ['https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=300&h=380&fit=crop&crop=center'],
-    category: 'vintage',
-    condition: 'LIKE_NEW',
-    status: 'AVAILABLE',
-    size: 'S',
-    brand: 'Atelier Nord',
-    seller: { shopName: 'Atelier Nord', avatar: '' },
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'fy4',
-    title: 'Silk Slip Dress',
-    description: '',
-    price: 1250000,
-    images: ['https://images.unsplash.com/photo-1485230895905-ec40ba36b9bc?w=300&h=380&fit=crop&crop=center'],
-    category: 'minimalist',
-    condition: 'LIKE_NEW',
-    status: 'AVAILABLE',
-    size: 'Free',
-    brand: 'Silk & Stone',
-    seller: { shopName: 'Silk & Stone', avatar: '' },
-    createdAt: new Date().toISOString(),
-  },
-];
-
 // ─── Live dot component ───────────────────────────────────────────────────────
 
 function LiveDot() {
-  const pulse = useRef(new Animated.Value(1)).current;
+  const pulse = useState(() => new Animated.Value(1))[0];
   useEffect(() => {
     const anim = Animated.loop(
       Animated.sequence([
@@ -222,6 +81,11 @@ export function HomeScreen() {
   const isGuest = !user;
 
   const [forYouProducts, setForYouProducts] = useState<Product[]>([]);
+  const [storyGroups, setStoryGroups] = useState<StoryGroup[]>([]);
+  const [liveAuctions, setLiveAuctions] = useState<Auction[]>([]);
+  const [drops, setDrops] = useState<Product[]>([]);
+  const [openStory, setOpenStory] = useState<StoryGroup | null>(null);
+  const now = useNow(1000, liveAuctions.length > 0);
   const [refreshing, setRefreshing] = useState(false);
   const [wishlistIds, setWishlistIds] = useState<Set<string>>(new Set());
 
@@ -239,19 +103,24 @@ export function HomeScreen() {
   }, [isGuest]);
 
   const loadForYou = useCallback(async () => {
-    try {
-      const payload = await productsApi.list({});
-      const list = normalizeList<Product>(payload);
-      setForYouProducts(list.length > 0 ? list.slice(0, 8) : FALLBACK_FOR_YOU);
-    } catch {
-      setForYouProducts(FALLBACK_FOR_YOU);
-    } finally {
-      setRefreshing(false);
-    }
-  }, []);
+    const [products, upcoming, auctions, stories, wishlist] = await Promise.allSettled([
+      productsApi.list({ status: 'ACTIVE', availabilityStatus: 'available', limit: 12, sortBy: 'newest' }),
+      productsApi.list({ availabilityStatus: 'upcoming_drop', limit: 8 }),
+      auctionsApi.list({ status: 'LIVE', limit: 8 }),
+      storiesApi.feed(),
+      user ? wishlistApi.list({ limit: 100 }) : Promise.resolve(null),
+    ]);
+    if (products.status === 'fulfilled') setForYouProducts(products.value.data);
+    if (upcoming.status === 'fulfilled') setDrops(upcoming.value.data);
+    if (auctions.status === 'fulfilled') setLiveAuctions(auctions.value.data);
+    if (stories.status === 'fulfilled') setStoryGroups(stories.value.data);
+    if (wishlist.status === 'fulfilled' && wishlist.value) setWishlistIds(new Set(wishlist.value.data.map((item) => item.productId)));
+    setRefreshing(false);
+  }, [user]);
 
   useEffect(() => {
-    void loadForYou();
+    const first = setTimeout(() => void loadForYou(), 0);
+    return () => clearTimeout(first);
   }, [loadForYou]);
 
   const onRefresh = () => {
@@ -259,13 +128,26 @@ export function HomeScreen() {
     void loadForYou();
   };
 
-  const toggleWishlist = (id: string) => {
+  const toggleWishlist = async (id: string) => {
     if (openGate('Yêu thích')) return;
+    const liked = wishlistIds.has(id);
     setWishlistIds((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (liked) next.delete(id);
+      else next.add(id);
       return next;
     });
+    try {
+      if (liked) await wishlistApi.remove(id);
+      else await wishlistApi.add(id);
+    } catch {
+      setWishlistIds((prev) => {
+        const next = new Set(prev);
+        if (liked) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+    }
   };
 
   // ── Sections ──────────────────────────────────────────────────────────────
@@ -273,30 +155,28 @@ export function HomeScreen() {
   const renderCuratedStories = () => (
     <View style={sty.section}>
       <View style={sty.sectionHeader}>
-        <Text style={sty.sectionTitle}>Curated Stories</Text>
-        <TouchableOpacity style={sty.seeAllBtn} onPress={() => openGate('Stories')} activeOpacity={0.7}>
-          <Text style={sty.seeAllText}>See all</Text>
-          <ChevronRight size={13} color="#55433D" strokeWidth={2} />
-        </TouchableOpacity>
+        <Text style={sty.sectionTitle}>Tin từ các shop</Text>
       </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, gap: 14, paddingBottom: 4 }}
       >
-        {STORIES.map((s) => (
-          <TouchableOpacity
-            key={s.id}
-            style={sty.storyItem}
-            onPress={() => openGate(s.label)}
-            activeOpacity={0.8}
-          >
-            <View style={[sty.storyRingWrap, { borderColor: s.ring }]}>
-              <Image source={{ uri: s.img }} style={sty.storyImg} />
-            </View>
-            <Text style={sty.storyLabel} numberOfLines={1}>{s.label}</Text>
-          </TouchableOpacity>
-        ))}
+        {storyGroups.length === 0 ? (
+          <Text style={sty.emptyNote}>Chưa có tin nào trong 24 giờ qua.</Text>
+        ) : (
+          storyGroups.map((g) => {
+            const cover = imageUrl(g.stories[0]?.mediaUrl) ?? imageUrl(g.stories[0]?.product?.images?.[0]) ?? imageUrl(g.author.avatar);
+            return (
+              <TouchableOpacity key={g.authorId} style={sty.storyItem} onPress={() => setOpenStory(g)} activeOpacity={0.8}>
+                <View style={[sty.storyRingWrap, { borderColor: g.hasLiveAuction ? '#ba1a1a' : g.hasUnviewed ? '#974226' : '#DBC1B9' }]}>
+                  {cover ? <Image source={{ uri: cover }} style={sty.storyImg} /> : <View style={[sty.storyImg, { backgroundColor: '#F2DFD1' }]} />}
+                </View>
+                <Text style={sty.storyLabel} numberOfLines={1}>{g.author.shopName ?? g.author.name}</Text>
+              </TouchableOpacity>
+            );
+          })
+        )}
       </ScrollView>
     </View>
   );
@@ -306,7 +186,7 @@ export function HomeScreen() {
       <View style={sty.sectionHeader}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
           <LiveDot />
-          <Text style={sty.sectionTitle}>Live Auctions</Text>
+          <Text style={sty.sectionTitle}>Đấu giá đang diễn ra</Text>
         </View>
         <TouchableOpacity
           style={sty.seeAllBtn}
@@ -324,38 +204,44 @@ export function HomeScreen() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, gap: 12, paddingBottom: 4 }}
       >
-        {LIVE_AUCTIONS.map((a) => (
-          <View key={a.id} style={sty.auctionCard}>
+        {liveAuctions.length === 0 ? (
+          <Text style={sty.emptyNote}>Chưa có phiên nào đang diễn ra.</Text>
+        ) : liveAuctions.map((a) => {
+          const img = imageUrl(a.product?.images?.[0]);
+          return (
+          <TouchableOpacity
+            key={a.id}
+            style={sty.auctionCard}
+            activeOpacity={0.9}
+            onPress={() => {
+              if (!openGate('Đấu giá')) router.push({ pathname: '/auctions/[id]', params: { id: a.id } });
+            }}
+          >
             <View style={sty.auctionImgWrap}>
-              <Image source={{ uri: a.img }} style={sty.auctionImg} resizeMode="cover" />
-              {/* LIVE badge */}
+              {img ? <Image source={{ uri: img }} style={sty.auctionImg} resizeMode="cover" /> : <View style={[sty.auctionImg, { backgroundColor: '#F2DFD1' }]} />}
               <View style={sty.liveBadge}>
                 <View style={sty.liveDot} />
                 <Text style={sty.liveBadgeText}>LIVE</Text>
               </View>
-              {/* Timer */}
               <View style={sty.timerBadge}>
-                <Text style={sty.timerText}>{a.timer}</Text>
+                <Text style={sty.timerText}>{formatCountdown(a.endTime, now)}</Text>
               </View>
             </View>
             <View style={sty.auctionBody}>
-              <Text style={sty.auctionTitle} numberOfLines={1}>{a.title}</Text>
-              <Text style={sty.auctionPrice}>{formatVnd(a.price)}</Text>
+              <Text style={sty.auctionTitle} numberOfLines={1}>{a.product?.title ?? 'Phiên đấu giá'}</Text>
+              <Text style={sty.auctionPrice}>{formatVnd(a.currentBid || a.startPrice)}</Text>
               <View style={sty.watcherRow}>
                 <Eye size={11} color="#55433D" strokeWidth={2} />
-                <Text style={sty.watcherText}>{a.watchers} watchers</Text>
+                <Text style={sty.watcherText}>{a._count?.bids ?? 0} lượt ra giá</Text>
               </View>
             </View>
-            <TouchableOpacity
-              style={sty.bidBtn}
-              activeOpacity={0.85}
-              onPress={() => openGate(`Bid – ${a.title}`)}
-            >
-              <Lock size={12} color="#974226" strokeWidth={2.5} />
-              <Text style={sty.bidBtnText}>Bid</Text>
-            </TouchableOpacity>
-          </View>
-        ))}
+            <View style={sty.bidBtn}>
+              {isGuest ? <Lock size={12} color="#974226" strokeWidth={2.5} /> : null}
+              <Text style={sty.bidBtnText}>Ra giá</Text>
+            </View>
+          </TouchableOpacity>
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -363,7 +249,7 @@ export function HomeScreen() {
   const renderUpcomingDrops = () => (
     <View style={sty.section}>
       <View style={sty.sectionHeader}>
-        <Text style={sty.sectionTitle}>Upcoming Drops</Text>
+        <Text style={sty.sectionTitle}>Sắp mở bán</Text>
         <TouchableOpacity
           style={sty.seeAllBtn}
           onPress={() => router.push('/(tabs)/drops')}
@@ -378,30 +264,31 @@ export function HomeScreen() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, gap: 12, paddingBottom: 4 }}
       >
-        {DROPS.map((d) => (
-          <View key={d.id} style={sty.dropCard}>
+        {drops.length === 0 ? (
+          <Text style={sty.emptyNote}>Chưa có món nào sắp mở bán.</Text>
+        ) : drops.map((d) => {
+          const img = imageUrl(d.images?.[0]);
+          return (
+          <TouchableOpacity key={d.id} style={sty.dropCard} activeOpacity={0.9} onPress={() => router.push({ pathname: '/products/[id]', params: { id: d.id } })}>
             <View style={sty.dropImgWrap}>
-              <Image source={{ uri: d.img }} style={sty.dropImg} resizeMode="cover" />
+              {img ? <Image source={{ uri: img }} style={sty.dropImg} resizeMode="cover" /> : <View style={[sty.dropImg, { backgroundColor: '#F2DFD1' }]} />}
               <View style={sty.dropGradient} />
               <View style={sty.dropTimer}>
-                <Text style={sty.dropTimerText}>{d.timer}</Text>
+                <Text style={sty.dropTimerText}>Sắp mở bán</Text>
               </View>
             </View>
             <View style={sty.dropBody}>
               <View style={{ flex: 1, overflow: 'hidden' }}>
                 <Text style={sty.dropTitle} numberOfLines={1}>{d.title}</Text>
-                <Text style={sty.dropSub} numberOfLines={1}>{d.sub}</Text>
+                <Text style={sty.dropSub} numberOfLines={1}>{sellerDisplayName(d.seller)} · {formatVnd(d.price)}</Text>
               </View>
-              <TouchableOpacity
-                style={sty.bellBtn}
-                onPress={() => openGate('Drop Notifications')}
-                activeOpacity={0.8}
-              >
+              <View style={sty.bellBtn}>
                 <Bell size={15} color="#974226" strokeWidth={2} />
-              </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        ))}
+          </TouchableOpacity>
+          );
+        })}
       </ScrollView>
     </View>
   );
@@ -414,13 +301,9 @@ export function HomeScreen() {
 
       {/* For You header */}
       <View style={[sty.sectionHeader, { marginTop: 4 }]}>
-        <Text style={sty.sectionTitle}>For You</Text>
+        <Text style={sty.sectionTitle}>Mới lên kệ</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <TouchableOpacity style={sty.filterBtn} onPress={() => openGate('Filters')} activeOpacity={0.8}>
-            <SlidersHorizontal size={12} color="#231A11" strokeWidth={2.5} />
-            <Text style={sty.filterBtnText}>Filters</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={sty.seeAllBtn} activeOpacity={0.7}>
+          <TouchableOpacity style={sty.seeAllBtn} activeOpacity={0.7} onPress={() => router.push('/explore')}>
             <Text style={sty.seeAllText}>See all</Text>
             <ChevronRight size={13} color="#55433D" strokeWidth={2} />
           </TouchableOpacity>
@@ -440,7 +323,7 @@ export function HomeScreen() {
         {rows.map((row, ri) => (
           <View key={ri} style={sty.gridRow}>
             {row.map((p) => {
-              const img = firstProductImage(p);
+              const img = imageUrl(p.images?.[0]);
               const liked = wishlistIds.has(p.id);
               return (
                 <TouchableOpacity
@@ -476,17 +359,19 @@ export function HomeScreen() {
                     ) : null}
                   </View>
                   <View style={sty.productBody}>
-                    <Text style={sty.productShop} numberOfLines={1}>{p.seller?.shopName || 'REWORE'}</Text>
+                    <Text style={sty.productShop} numberOfLines={1}>{sellerDisplayName(p.seller, 'REWORE')}</Text>
                     <Text style={sty.productTitle} numberOfLines={1}>{p.title}</Text>
                     <Text style={sty.productPrice}>{formatVnd(p.price)}</Text>
                   </View>
                   <TouchableOpacity
                     style={sty.holdBtn}
-                    onPress={() => openGate(`Hold – ${p.title}`)}
+                    onPress={() => {
+                      if (!openGate('Giữ hàng')) router.push({ pathname: '/products/[id]', params: { id: p.id } });
+                    }}
                     activeOpacity={0.85}
                   >
-                    <Lock size={12} color="#fff" strokeWidth={2.5} />
-                    <Text style={sty.holdBtnText}>Hold</Text>
+                    {isGuest ? <Lock size={12} color="#fff" strokeWidth={2.5} /> : null}
+                    <Text style={sty.holdBtnText}>Xem & giữ</Text>
                   </TouchableOpacity>
                 </TouchableOpacity>
               );
@@ -524,7 +409,7 @@ export function HomeScreen() {
               {isGuest ? (
                 <Text style={sty.logoTagline}>Curated Secondhand Fashion</Text>
               ) : (
-                <Text style={sty.logoTagline}>Xin chào, {user?.fullName?.split(' ').pop() || 'bạn'} 👋</Text>
+                <Text style={sty.logoTagline}>Xin chào, {(user?.name ?? user?.fullName)?.split(' ').pop() || 'bạn'} 👋</Text>
               )}
             </View>
 
@@ -532,7 +417,7 @@ export function HomeScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <TouchableOpacity
                 style={sty.iconBtn}
-                onPress={() => openGate('Tìm kiếm')}
+                onPress={() => router.push('/explore')}
                 activeOpacity={0.8}
               >
                 <Search size={18} color="#231A11" strokeWidth={2} />
@@ -557,6 +442,8 @@ export function HomeScreen() {
         {renderForYou()}
       </ScrollView>
 
+      <StoryViewer group={openStory} onClose={() => setOpenStory(null)} />
+
       {/* ── Gate Modal ── */}
       <GateModal
         visible={gateVisible}
@@ -572,6 +459,7 @@ export function HomeScreen() {
 const CARD_W = (SW - 16 * 2 - 10) / 2;
 
 const sty = StyleSheet.create({
+  emptyNote: { color: '#88726C', fontSize: 13, paddingVertical: 8 },
   root: { flex: 1, backgroundColor: '#FFF8F5' },
 
   // ── Hero Header ──

@@ -2,7 +2,7 @@
  * GateModal – Bottom sheet shown when a guest user tries to access a locked feature.
  * Slides up from the bottom with a backdrop.
  */
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Modal,
@@ -23,8 +23,8 @@ interface GateModalProps {
 }
 
 export function GateModal({ visible, featureName, onClose }: GateModalProps) {
-  const slideAnim = useRef(new Animated.Value(500)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useState(() => new Animated.Value(500))[0];
+  const fadeAnim = useState(() => new Animated.Value(0))[0];
 
   const openSheet = useCallback(() => {
     Animated.parallel([

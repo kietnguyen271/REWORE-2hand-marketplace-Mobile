@@ -1,94 +1,58 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { cartApi, ordersApi, productsApi, reportsApi, wishlistApi } from '@/api/endpoints';
-import { AddressForm, isValidAddress } from '@/components/AddressForm';
+import { cartApi, conversationsApi, holdsApi, productsApi, wishlistApi, type Product } from '@/api/rewore';
 import { AppButton } from '@/components/AppButton';
 import { AppScreen } from '@/components/AppScreen';
-import { Card, Section } from '@/components/Section';
+import { Card } from '@/components/Section';
 import { LoadingState } from '@/components/StateViews';
-import { StatusBadge, statusTone } from '@/components/StatusBadge';
-import { TextField } from '@/components/TextField';
 import { colors } from '@/components/theme';
-import type { Address, Product } from '@/types/domain';
-import { formatVnd, getErrorMessage } from '@/utils/format';
-import { productImages } from '@/utils/images';
+import { FadeInUp } from '@/components/motion';
+import { formatCountdown, useNow } from '@/hooks/useNow';
+import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
+import { errorText, imageUrl, vnd } from '@/utils/rewore';
 
-const blankAddress: Address = {
-  receiverName: '',
-  phone: '',
-  province: '',
-  district: '',
-  ward: '',
-  detailAddress: '',
-  note: '',
-};
+const CONDITION_VI: Record<string, string> = { NEW: 'Mới', LIKE_NEW: 'Như mới', GOOD: 'Tốt', FAIR: 'Khá', POOR: 'Cũ' };
 
-export function ProductDetailScreen({ id, checkout }: { id: string; checkout?: boolean }) {
+export function ProductDetailScreen({ id }: { id: string; checkout?: boolean }) {
+  const user = useAuthStore((state) => state.user);
+  const show = useToastStore((state) => state.show);
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
-  const [address, setAddress] = useState<Address>(blankAddress);
-  const [reportReason, setReportReason] = useState('');
-  const show = useToastStore((state) => state.show);
+  const [busy, setBusy] = useState('');
+  const [slide, setSlide] = useState(0);
+  const now = useNow(1000, Boolean(product?.hold));
+
+  const load = useCallback(
+    () =>
+      productsApi
+        .get(id)
+        .then((res) => setProduct(res.data))
+        .catch((err) => show(errorText(err, 'Không tải được sản phẩm.'), 'error'))
+        .finally(() => setLoading(false)),
+    [id, show]
+  );
 
   useEffect(() => {
-    let mounted = true;
-    productsApi
-      .detail(id)
-      .then((payload) => mounted && setProduct(payload))
-      .catch((error) => show(getErrorMessage(error), 'error'))
-      .finally(() => mounted && setLoading(false));
-    return () => {
-      mounted = false;
-    };
-  }, [id, show]);
+    void load();
+  }, [load]);
 
-  const addCart = async () => {
-    try {
-      await cartApi.add(id);
-      show('Da them vao gio hang.', 'success');
-    } catch (error) {
-      show(getErrorMessage(error), 'error');
-    }
+  const requireLogin = () => {
+    if (user) return true;
+    router.push('/(auth)/login');
+    return false;
   };
 
-  const addWishlist = async () => {
+  const run = async (key: string, fn: () => Promise<void>) => {
+    if (!requireLogin()) return;
+    setBusy(key);
     try {
-      await wishlistApi.add(id);
-      show('Da luu vao wishlist.', 'success');
-    } catch (error) {
-      show(getErrorMessage(error), 'error');
-    }
-  };
-
-  const orderNow = async () => {
-    if (!isValidAddress(address)) {
-      show('Nhap day du dia chi nhan hang.', 'error');
-      return;
-    }
-
-    try {
-      await ordersApi.create({ productId: id, address });
-      show('Dat hang thanh cong.', 'success');
-      router.replace('/orders');
-    } catch (error) {
-      show(getErrorMessage(error), 'error');
-    }
-  };
-
-  const report = async () => {
-    if (!reportReason.trim()) {
-      show('Nhap ly do report.', 'error');
-      return;
-    }
-
-    try {
-      await reportsApi.create({ productId: id, reason: reportReason });
-      setReportReason('');
-      show('Da gui report.', 'success');
-    } catch (error) {
-      show(getErrorMessage(error), 'error');
+      await fn();
+    } catch (err) {
+      show(errorText(err), 'error');
+    } finally {
+      setBusy('');
     }
   };
 
@@ -99,82 +63,148 @@ export function ProductDetailScreen({ id, checkout }: { id: string; checkout?: b
       </AppScreen>
     );
   }
-
   if (!product) {
     return (
-      <AppScreen title="Khong tim thay">
-        <AppButton title="Quay lai shop" onPress={() => router.back()} />
+      <AppScreen title="Không tìm thấy sản phẩm">
+        <AppButton title="Quay lại" onPress={() => router.back()} />
       </AppScreen>
     );
   }
 
-  const images = productImages(product);
-  const sellerId = product.sellerId || product.seller?.id || product.seller?.userId;
+  const holdLeft = product.hold ? new Date(product.hold.expiresAt).getTime() - now : 0;
+  const heldByMe = Boolean(product.hold?.heldByMe && holdLeft > 0);
+  const heldByOther = Boolean(product.hold && !product.hold.heldByMe && holdLeft > 0);
+  const isOwn = user?.id === product.sellerId;
+  const available = product.status === 'ACTIVE' && product.availabilityStatus === 'available';
+  const shopName = product.seller?.sellerProfile?.shopName ?? product.seller?.name ?? 'Shop';
+  const images = (product.images ?? []).map((img) => imageUrl(img)).filter(Boolean) as string[];
+
+  const hold = () =>
+    run('hold', async () => {
+      const res = await holdsApi.create(product.id);
+      show(res.message || 'Đã giữ hàng 1 giờ.', 'success');
+      router.push('/orders');
+    });
+
+  const buyNow = () => {
+    if (!requireLogin()) return;
+    router.push({ pathname: '/checkout', params: { productId: product.id } });
+  };
+
+  const addCart = () =>
+    run('cart', async () => {
+      await cartApi.add(product.id);
+      show('Đã thêm vào giỏ hàng.', 'success');
+    });
+
+  const addWishlist = () =>
+    run('wish', async () => {
+      await wishlistApi.add(product.id);
+      show('Đã lưu vào yêu thích.', 'success');
+    });
+
+  const chat = () =>
+    run('chat', async () => {
+      const res = await conversationsApi.start({ sellerId: product.sellerId, productId: product.id });
+      router.push({ pathname: '/chat/[id]', params: { id: res.data.id } });
+    });
 
   return (
-    <AppScreen title={product.title} subtitle={product.seller?.shopName || product.shop?.shopName || 'REWORE seller'}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.gallery}>
+    <AppScreen title={product.title} subtitle={shopName}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        snapToInterval={292}
+        decelerationRate="fast"
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.gallery}
+        onScroll={(e) => setSlide(Math.round(e.nativeEvent.contentOffset.x / 292))}
+        scrollEventThrottle={32}
+      >
         {images.length ? (
-          images.map((uri) => <Image key={uri} source={{ uri }} resizeMode="contain" style={styles.galleryImage} />)
+          images.map((uri) => <Image key={uri} source={{ uri }} resizeMode="cover" style={styles.image} />)
         ) : (
-          <View style={[styles.galleryImage, styles.noImage]}>
-            <Text style={{ color: colors.muted }}>Khong co anh</Text>
+          <View style={[styles.image, styles.noImage]}>
+            <Text style={styles.muted}>Không có ảnh</Text>
           </View>
         )}
       </ScrollView>
+      {images.length > 1 ? (
+        <View style={styles.dots}>
+          {images.map((uri, i) => (
+            <View key={uri} style={[styles.dot, i === slide && styles.dotActive]} />
+          ))}
+        </View>
+      ) : null}
+
+      <FadeInUp index={1}>
       <Card>
-        <Text style={styles.price}>{formatVnd(product.price)}</Text>
-        <StatusBadge label={product.status || product.availability || 'AVAILABLE'} tone={statusTone(product.status || product.availability)} />
-        <Text style={styles.description}>{product.description || 'Nguoi ban chua them mo ta.'}</Text>
-        <Text style={styles.meta}>{[product.brand, product.size, product.condition, product.color].filter(Boolean).join(' / ')}</Text>
+        <Text style={styles.price}>{vnd(product.price)}</Text>
+        <Text style={styles.meta}>
+          {[product.category, product.brand, product.size && `Size ${product.size}`, product.color, CONDITION_VI[product.condition] ?? product.condition]
+            .filter(Boolean)
+            .join(' · ')}
+        </Text>
+        {product.description ? <Text style={styles.desc}>{product.description}</Text> : null}
       </Card>
-      <View style={styles.actions}>
-        <AppButton title="Them gio" variant="secondary" onPress={addCart} style={{ flex: 1 }} />
-        <AppButton title="Wishlist" variant="secondary" onPress={addWishlist} style={{ flex: 1 }} />
-      </View>
-      {sellerId ? <AppButton title="Xem shop" variant="secondary" onPress={() => router.push(`/shops/${sellerId}`)} /> : null}
-      <Section title={checkout ? 'Dia chi giao hang' : 'Mua ngay'}>
-        <AddressForm onChange={setAddress} />
-        <AppButton title="Dat hang" onPress={orderNow} />
-      </Section>
-      <Section title="Report">
-        <TextField label="Ly do" value={reportReason} onChangeText={setReportReason} multiline />
-        <AppButton title="Gui report" variant="secondary" onPress={report} />
-      </Section>
+      </FadeInUp>
+
+      {heldByMe ? (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>Món này đang được giữ riêng cho bạn</Text>
+          <Text style={styles.timer}>{formatCountdown(product.hold!.expiresAt, now)}</Text>
+        </View>
+      ) : heldByOther ? (
+        <View style={[styles.notice, styles.noticeMuted]}>
+          <Text style={styles.noticeTextMuted}>Đang có người giữ món này. Nếu họ không thanh toán kịp, món sẽ mở lại.</Text>
+          <Text style={styles.timer}>{formatCountdown(product.hold!.expiresAt, now)}</Text>
+        </View>
+      ) : null}
+
+      {isOwn ? (
+        <Text style={styles.muted}>Đây là sản phẩm của bạn.</Text>
+      ) : (
+        <View style={styles.actions}>
+          {heldByMe ? (
+            <AppButton title="Thanh toán ngay" onPress={buyNow} />
+          ) : (
+            <>
+              <AppButton title="Mua ngay" onPress={buyNow} disabled={!available} />
+              <AppButton title="Giữ hàng 1 giờ" variant="secondary" onPress={hold} loading={busy === 'hold'} disabled={!available} />
+            </>
+          )}
+          <View style={styles.row}>
+            <AppButton title="Thêm giỏ" variant="secondary" onPress={addCart} loading={busy === 'cart'} style={styles.flex} disabled={!available && !heldByMe} />
+            <AppButton title="Yêu thích" variant="secondary" onPress={addWishlist} loading={busy === 'wish'} style={styles.flex} />
+          </View>
+          <View style={styles.row}>
+            <AppButton title="Nhắn shop" variant="secondary" onPress={chat} loading={busy === 'chat'} style={styles.flex} />
+            <AppButton title="Xem shop" variant="secondary" onPress={() => router.push(`/shops/${product.sellerId}`)} style={styles.flex} />
+          </View>
+          <Text style={styles.muted}>Giữ hàng 1 giờ: phải thanh toán trong thời gian giữ, quá hạn món mở lại và bạn bị trừ 5 điểm uy tín.</Text>
+        </View>
+      )}
     </AppScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  gallery: {
-    gap: 10,
-  },
-  galleryImage: {
-    width: 260,
-    height: 260,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.card,
-  },
-  noImage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  price: {
-    color: colors.terracottaDark,
-    fontWeight: '900',
-    fontSize: 24,
-  },
-  description: {
-    color: colors.ink,
-    lineHeight: 21,
-  },
-  meta: {
-    color: colors.muted,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
+  gallery: { gap: 12 },
+  image: { width: 280, height: 360, borderRadius: 24, backgroundColor: colors.card },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.line },
+  dotActive: { width: 18, backgroundColor: colors.terracotta },
+  noImage: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.line },
+  price: { color: colors.terracottaDark, fontWeight: '900', fontSize: 26 },
+  meta: { color: colors.muted },
+  desc: { color: colors.ink, lineHeight: 21 },
+  notice: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, backgroundColor: '#FFF2DE', borderRadius: 14, padding: 12 },
+  noticeMuted: { backgroundColor: '#F2E8DF' },
+  noticeText: { color: '#8B4C09', fontWeight: '700', flex: 1 },
+  noticeTextMuted: { color: colors.muted, flex: 1, fontSize: 13 },
+  timer: { fontFamily: 'monospace', fontWeight: '900', color: colors.terracottaDark },
+  actions: { gap: 10 },
+  row: { flexDirection: 'row', gap: 10 },
+  flex: { flex: 1 },
+  muted: { color: colors.muted, fontSize: 12, lineHeight: 18 },
 });

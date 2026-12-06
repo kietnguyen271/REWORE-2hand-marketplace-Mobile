@@ -94,7 +94,7 @@ function Field({ label, value, onChangeText, placeholder, secure, keyboardType =
 }
 
 function PrimaryBtn({ title, onPress, loading }: { title: string; onPress: () => void; loading?: boolean }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const scale = useState(() => new Animated.Value(1))[0];
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
       <TouchableOpacity style={sty.primaryBtn} onPress={onPress} onPressIn={() => Animated.spring(scale, { toValue: 0.97, useNativeDriver: true }).start()} onPressOut={() => Animated.spring(scale, { toValue: 1, useNativeDriver: true }).start()} activeOpacity={0.9} disabled={loading}>

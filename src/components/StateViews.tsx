@@ -1,13 +1,10 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/components/theme';
+import { ListSkeleton } from '@/components/motion';
 
-export function LoadingState({ label = 'Dang tai du lieu...' }: { label?: string }) {
-  return (
-    <View style={styles.state}>
-      <ActivityIndicator color={colors.terracotta} />
-      <Text style={styles.text}>{label}</Text>
-    </View>
-  );
+/** Đang tải: khung thẻ có ánh sáng lướt qua (đẹp hơn vòng quay). */
+export function LoadingState({ label: _label }: { label?: string }) {
+  return <ListSkeleton rows={3} />;
 }
 
 export function EmptyState({ title, body }: { title: string; body?: string }) {

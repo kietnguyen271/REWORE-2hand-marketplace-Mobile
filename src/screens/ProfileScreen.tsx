@@ -7,7 +7,7 @@
  * - Thẻ Hoạt động đấu giá
  * - Menu điều hướng
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
@@ -20,24 +20,15 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  Heart,
-  History,
-  Settings,
-  Gavel,
-  MessageSquare,
-  Bell,
-  PackageCheck,
-  CalendarX2,
-  Star,
-  ChevronRight,
-  Clock,
-} from 'lucide-react-native';
+import { Heart, History, Settings, Gavel, MessageSquare, Bell, PackageCheck, CalendarX2, Star, ChevronRight, Clock, Wallet } from 'lucide-react-native';
 import { colors } from '@/components/theme';
 import { useAuthStore } from '@/stores/authStore';
-import { useHoldStore } from '@/stores/holdStore';
+import { authApi, holdsApi } from '@/api/rewore';
+import { router, useFocusEffect } from 'expo-router';
+import { imageUrl } from '@/utils/rewore';
+import type { HeldItem } from '@/stores/holdStore';
 import { formatVnd } from '@/utils/format';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -50,7 +41,7 @@ function CircularScore({ score, total = 100, size = 96 }: { score: number; total
   const CIRCUM = 2 * Math.PI * RADIUS;
   const strokeDashoffset = CIRCUM * (1 - progress);
 
-  const animVal = useRef(new Animated.Value(0)).current;
+  const animVal = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     Animated.timing(animVal, {
       toValue: 1,
@@ -102,7 +93,7 @@ function CircularScore({ score, total = 100, size = 96 }: { score: number; total
 // ────────────────────────────────────────────────────────────────────────────
 
 function useItemCountdown(expiresAt: number) {
-  const [remaining, setRemaining] = useState(Math.max(0, expiresAt - Date.now()));
+  const [remaining, setRemaining] = useState(() => Math.max(0, expiresAt - Date.now()));
   useEffect(() => {
     const id = setInterval(() => setRemaining(Math.max(0, expiresAt - Date.now())), 1000);
     return () => clearInterval(id);
@@ -181,7 +172,47 @@ export function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
-  const { reputationScore, heldItems, releaseHold, setPinnedItemId } = useHoldStore();
+  const [reputationScore, setReputationScore] = useState<number>((user as { reputation?: number } | null)?.reputation ?? 100);
+  const [heldItems, setHeldItems] = useState<HeldItem[]>([]);
+
+  // Điểm uy tín và các món đang giữ lấy từ server.
+  const loadProfileData = useCallback(() => {
+    if (!user) return;
+    authApi.reputation().then((res) => setReputationScore(res.data.score)).catch(() => undefined);
+    holdsApi
+      .mine()
+      .then((res) =>
+        setHeldItems(
+          res.data.map((h) => ({
+            id: h.id,
+            name: h.product?.title ?? 'Sản phẩm',
+            shop: h.product?.shopName ?? '',
+            price: h.product?.price ?? 0,
+            img: imageUrl(h.product?.images?.[0]) ?? '',
+            size: h.product?.size ?? undefined,
+            heldAt: new Date(h.createdAt).getTime(),
+            expiresAt: new Date(h.expiresAt).getTime(),
+            productId: h.productId,
+          }))
+        )
+      )
+      .catch(() => undefined);
+  }, [user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadProfileData();
+    }, [loadProfileData])
+  );
+
+  const releaseHold = async (id: string) => {
+    try {
+      await holdsApi.release(id);
+      loadProfileData();
+    } catch (err) {
+      Alert.alert('Không huỷ được', err instanceof Error ? err.message : 'Thử lại sau.');
+    }
+  };
 
   if (!user) {
     return (
@@ -198,19 +229,18 @@ export function ProfileScreen() {
     );
   }
 
-  const displayName = user.fullName || user.name || 'Đạt Thành';
-  const handle = '@datthanh.rewore';
+  const displayName = user.name || user.fullName || user.email;
+  const handle = `@${user.email.split('@')[0]}`;
 
   const handleRelease = (id: string, name: string) => {
     Alert.alert('Hủy giữ hàng', `Bạn có chắc muốn hủy giữ "${name}"?`, [
       { text: 'Thôi', style: 'cancel' },
-      { text: 'Hủy giữ', style: 'destructive', onPress: () => releaseHold(id) },
+      { text: 'Hủy giữ', style: 'destructive', onPress: () => void releaseHold(id) },
     ]);
   };
 
-  const handleMessage = (shopName: string, itemId?: string) => {
-    if (itemId) setPinnedItemId(itemId);
-    router.push('/(tabs)/cart');
+  const handleMessage = (_shopName: string, _itemId?: string) => {
+    router.push('/orders');
   };
 
   const reputationLabel = 'Rất uy tín';
@@ -346,7 +376,7 @@ export function ProfileScreen() {
           <View style={styles.heldSection}>
             <View style={styles.heldHeader}>
               <Text style={styles.heldTitle}>ĐANG GIỮ HÀNG ({heldItems.length})</Text>
-              <TouchableOpacity>
+              <TouchableOpacity onPress={() => router.push('/orders')}>
                 <Text style={styles.seeAll}>Xem tất cả →</Text>
               </TouchableOpacity>
             </View>
@@ -393,7 +423,11 @@ export function ProfileScreen() {
           <View style={styles.menuCard}>
             <MenuRow icon={<Heart color="#3A2417" size={20} strokeWidth={1.5} />} label="Danh sách yêu thích" onPress={() => router.push('/(tabs)/wishlist')} />
             <View style={styles.menuDivider} />
-            <MenuRow icon={<History color="#3A2417" size={20} strokeWidth={1.5} />} label="Lịch sử giao dịch" onPress={() => router.push('/orders')} />
+            <MenuRow icon={<History color="#3A2417" size={20} strokeWidth={1.5} />} label="Đơn mua của tôi" onPress={() => router.push('/orders')} />
+            <View style={styles.menuDivider} />
+            <MenuRow icon={<Wallet color="#3A2417" size={20} strokeWidth={1.5} />} label="Ví của tôi" onPress={() => router.push('/wallet')} />
+            <View style={styles.menuDivider} />
+            <MenuRow icon={<Bell color="#3A2417" size={20} strokeWidth={1.5} />} label="Thông báo" onPress={() => router.push('/notifications')} />
             <View style={styles.menuDivider} />
             <MenuRow icon={<Settings color="#3A2417" size={20} strokeWidth={1.5} />} label="Cài đặt & Hỗ trợ" onPress={() => Alert.alert('Cài đặt')} />
           </View>
