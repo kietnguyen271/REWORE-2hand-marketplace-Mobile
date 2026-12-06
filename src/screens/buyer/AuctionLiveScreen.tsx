@@ -3,7 +3,7 @@
  * lịch sử ra giá cập nhật trực tiếp, thanh ra giá cố định ở đáy. Dữ liệu thật: phiên, lượt ra giá,
  * ví (tiền giữ trong phiên: bị vượt vẫn giữ, ra giá tiếp chỉ nộp thêm phần chênh), yêu thích, chia sẻ.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -25,7 +25,7 @@ import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, BadgeCheck, Clock, Gavel, Heart, Share2, ShieldCheck, Wallet } from 'lucide-react-native';
-import { ApiError, auctionsApi, bidsApi, sellerDisplayName, walletApi, wishlistApi, type Auction, type Bid } from '@/api/rewore';
+import { ApiError, auctionsApi, bidsApi, conversationsApi, sellerDisplayName, walletApi, wishlistApi, type Auction, type Bid } from '@/api/rewore';
 import { TopupSheet } from '@/components/TopupSheet';
 import { CONDITION_VI, ed, edShadow, timeAgo } from '@/components/editorial';
 import { fonts } from '@/components/theme';
@@ -54,6 +54,10 @@ export function AuctionLiveScreen({ id }: { id: string }) {
   const [liked, setLiked] = useState(false);
   const [imgIdx, setImgIdx] = useState(0);
   const now = useNow(1000);
+  const escrowSig = useRef('');
+  const loadWalletRef = useRef<() => void>(() => undefined);
+  const winnerRedirected = useRef('');
+  const [chatBusy, setChatBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +66,9 @@ export function AuctionLiveScreen({ id }: { id: string }) {
         bidsApi.forAuction(id, { limit: 20 }),
         user ? bidsApi.held(id).catch(() => null) : Promise.resolve(null),
       ]);
+      const sig = `${a.data.escrowUserId ?? ''}:${a.data.escrowAmount ?? 0}:${a.data.status}`;
+      if (escrowSig.current && escrowSig.current !== sig) loadWalletRef.current();
+      escrowSig.current = sig;
       setAuction(a.data);
       setBids(b.data);
       setMyHeld(h?.data.held ?? 0);
@@ -79,6 +86,23 @@ export function AuctionLiveScreen({ id }: { id: string }) {
       .then((res) => setWallet({ available: res.data.available ?? res.data.balance, pct: res.data.depositPercent ?? 0 }))
       .catch(() => undefined);
   }, [user]);
+  useEffect(() => {
+    loadWalletRef.current = loadWallet;
+  }, [loadWallet]);
+
+  // Thắng phiên mà đơn chưa thanh toán / chưa có địa chỉ → tự chuyển sang checkout như web.
+  const winOrder = auction?.order ?? null;
+  const winnerNeedsCheckout = Boolean(
+    auction?.status === 'ENDED' && user?.id && auction.winnerId === user.id && winOrder?.id &&
+      (winOrder.status === 'PENDING' || (winOrder.status === 'CONFIRMED' && !winOrder.shippingAddress?.trim()))
+  );
+  useEffect(() => {
+    if (!winnerNeedsCheckout || !auction?.id || !winOrder?.id || winnerRedirected.current === auction.id) return;
+    winnerRedirected.current = auction.id;
+    const orderId = winOrder.id;
+    const t = setTimeout(() => router.push({ pathname: '/checkout', params: { orderId } }), 1500);
+    return () => clearTimeout(t);
+  }, [winnerNeedsCheckout, auction?.id, winOrder?.id]);
 
   useEffect(() => {
     const first = setTimeout(() => {
@@ -156,11 +180,13 @@ export function AuctionLiveScreen({ id }: { id: string }) {
     } catch (err) {
       if (err instanceof ApiError && err.status === 402) {
         // Chưa đủ tiền: mở QR nạp đúng phần còn thiếu = (số phải giữ − số đã giữ trong phiên) − số dư khả dụng.
-        const res = await walletApi.get().catch(() => null);
-        const pct = res?.data.depositPercent ?? 100;
-        const extra = Math.max(0, holdFor(value, pct) - myHeld);
-        const available = res?.data.available ?? res?.data.balance ?? 0;
-        setTopup({ required: Math.max(10000, extra - available), amount: value });
+        if (typeof err.required === 'number' && err.required > 0) {
+          setTopup({ required: err.required, amount: value });
+        } else {
+          const res = await walletApi.get().catch(() => null);
+          const pct = res?.data.depositPercent ?? 100;
+          setTopup({ required: Math.max(10000, holdFor(value, pct) - myHeld), amount: value });
+        }
       } else {
         show(errorText(err, 'Không ra giá được.'), 'error');
       }
@@ -210,6 +236,41 @@ export function AuctionLiveScreen({ id }: { id: string }) {
   const imgW = SW - 40;
   const showBidBar = live && !isOwn;
   const showSellerBar = live && isOwn;
+  const ended = auction.status === 'ENDED' || (auction.status === 'LIVE' && !live);
+  const isWinner = auction.status === 'ENDED' && Boolean(user?.id) && auction.winnerId === user?.id;
+  const order = auction.order ?? null;
+  let endedNote = '';
+  if (auction.status === 'CANCELLED') endedNote = 'Phiên đấu giá đã bị huỷ.';
+  else if (upcoming) endedNote = 'Phiên chưa bắt đầu. Quay lại khi phiên mở để ra giá.';
+  else if (auction.status === 'LIVE' && !live) endedNote = 'Hết giờ. Đang chốt người thắng…';
+  else if (isWinner)
+    endedNote = winnerNeedsCheckout
+      ? order?.paymentStatus === 'PAID'
+        ? 'Bạn đã thắng! Đơn đã trả qua ví, đang chuyển sang nhập địa chỉ nhận hàng…'
+        : 'Bạn đã thắng! Đang chuyển sang thanh toán đơn hàng…'
+      : 'Bạn đã thắng phiên này. Theo dõi tiến độ giao hàng trong đơn hàng.';
+  else if (isOwn && ended)
+    endedNote = !auction.winnerId
+      ? 'Phiên đã kết thúc, chưa có lượt ra giá nào.'
+      : order?.paymentStatus === 'PAID' || order?.status === 'PAID'
+        ? 'Người thắng đã thanh toán. Hãy kiểm tra đơn hàng và gửi hàng.'
+        : order?.shippingAddress
+          ? 'Người thắng đã nhập địa chỉ, đang chờ xác nhận chuyển khoản.'
+          : 'Phiên đã kết thúc. Đang chờ người thắng nhập địa chỉ và thanh toán.';
+  else if (ended) endedNote = auction.winnerId ? 'Phiên đấu giá đã kết thúc.' : 'Phiên đấu giá đã kết thúc (chưa có lượt ra giá nào).';
+
+  const chatWith = async (payload: { sellerId?: string; buyerId?: string }) => {
+    if (!user) return router.push('/(auth)/login');
+    setChatBusy(true);
+    try {
+      const res = await conversationsApi.start({ ...payload, productId: auction.productId });
+      router.push({ pathname: '/chat/[id]', params: { id: res.data.id } });
+    } catch (err) {
+      show(errorText(err, 'Không mở được tin nhắn.'), 'error');
+    } finally {
+      setChatBusy(false);
+    }
+  };
 
   return (
     <View style={sty.root}>
@@ -456,6 +517,33 @@ export function AuctionLiveScreen({ id }: { id: string }) {
             {busy ? <ActivityIndicator color="#fff" /> : <Gavel size={20} color="#fff" strokeWidth={2} />}
             <Text style={sty.bidBtnText}>{user ? `Đặt giá ${vnd(target)}` : 'Đăng nhập để ra giá'}</Text>
           </TouchableOpacity>
+        </View>
+      ) : !showSellerBar && endedNote ? (
+        <View style={[sty.bottomBar, { paddingBottom: insets.bottom + 16 }]}>
+          <Text style={[sty.note, { textAlign: 'center' }]}>{endedNote}</Text>
+          {isWinner && order?.id ? (
+            <TouchableOpacity
+              style={sty.bidBtn}
+              onPress={() =>
+                winnerNeedsCheckout
+                  ? router.push({ pathname: '/checkout', params: { orderId: order.id } })
+                  : router.push({ pathname: '/orders/[id]', params: { id: order.id } })
+              }
+              activeOpacity={0.9}
+            >
+              <Text style={sty.bidBtnText}>{winnerNeedsCheckout ? (order.paymentStatus === 'PAID' ? 'Nhập địa chỉ nhận hàng' : 'Thanh toán ngay') : 'Xem đơn hàng'}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {isWinner ? (
+            <TouchableOpacity style={[sty.outlineBtn, { alignItems: 'center' }]} disabled={chatBusy} onPress={() => void chatWith({ sellerId: auction.sellerId })}>
+              <Text style={sty.outlineBtnText}>{chatBusy ? 'Đang mở tin nhắn…' : 'Nhắn tin với shop'}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {isOwn && ended && auction.winnerId ? (
+            <TouchableOpacity style={sty.bidBtn} disabled={chatBusy} onPress={() => void chatWith({ buyerId: auction.winnerId! })} activeOpacity={0.9}>
+              <Text style={sty.bidBtnText}>{chatBusy ? 'Đang mở tin nhắn…' : 'Nhắn tin với người thắng'}</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       ) : showSellerBar ? (
         <View style={[sty.bottomBar, { paddingBottom: insets.bottom + 16 }]}>

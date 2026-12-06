@@ -70,7 +70,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   login: async (email, password) => {
     set({ loading: true });
     try {
-      const payload = await authApi.login({ email, password });
+      let payload: Awaited<ReturnType<typeof authApi.login>>;
+      try {
+        payload = await authApi.login({ email, password });
+      } catch (error) {
+        // Server trả 403 + requiresOtp khi tài khoản chưa xác thực email → sang màn OTP như web.
+        const data = (error as { response?: { data?: { requiresOtp?: boolean; email?: string } } }).response?.data;
+        if (data?.requiresOtp) {
+          set({ pendingOtpEmail: data.email || email });
+          return 'otp';
+        }
+        throw error;
+      }
       if ('requiresOtp' in payload && payload.requiresOtp) {
         set({ pendingOtpEmail: payload.email || email });
         return 'otp';

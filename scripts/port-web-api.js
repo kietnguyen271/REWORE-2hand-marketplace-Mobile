@@ -19,8 +19,9 @@ rep(
   process.env.NEXT_PUBLIC_API_URL ??
   "http://localhost:3001";`,
   `import { getAuthToken } from "./client";
+import { API_URL } from "./baseUrl";
 
-export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3001";
+export const API_BASE_URL = API_URL;
 
 /** Ảnh chọn từ máy (expo-image-picker) để gửi qua FormData của React Native. */
 export type UploadFile = { uri: string; name: string; type: string };

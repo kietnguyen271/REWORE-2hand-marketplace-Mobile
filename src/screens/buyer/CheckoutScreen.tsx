@@ -20,7 +20,7 @@ import {
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, BadgeCheck, CheckCircle2, MapPin, QrCode, ShieldCheck, Store, Truck } from 'lucide-react-native';
-import { ordersApi, productsApi, sellerDisplayName, type Product } from '@/api/rewore';
+import { ordersApi, productsApi, sellerDisplayName, type Order, type Product } from '@/api/rewore';
 import { CONDITION_VI, ed, edShadow } from '@/components/editorial';
 import { fonts } from '@/components/theme';
 import { formatCountdown, useNow } from '@/hooks/useNow';
@@ -28,11 +28,13 @@ import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
 import { errorText, imageUrl, vnd } from '@/utils/rewore';
 
-export function CheckoutScreen({ productId }: { productId: string }) {
+export function CheckoutScreen({ productId, orderId }: { productId: string; orderId?: string }) {
   const insets = useSafeAreaInsets();
   const user = useAuthStore((state) => state.user);
   const show = useToastStore((state) => state.show);
   const [product, setProduct] = useState<Product | null>(null);
+  // Đơn thắng đấu giá có sẵn: chỉ cần bổ sung địa chỉ nhận hàng (giống web /checkout?orderId=).
+  const [existingOrder, setExistingOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
@@ -46,12 +48,40 @@ export function CheckoutScreen({ productId }: { productId: string }) {
   const now = useNow(1000, Boolean(product?.hold?.heldByMe));
 
   useEffect(() => {
+    if (orderId) {
+      ordersApi
+        .get(orderId)
+        .then((res) => {
+          const order = res.data;
+          // Đã có địa chỉ thì không cần ở đây nữa: về trang đơn.
+          if (order.shippingAddress?.trim()) {
+            router.replace({ pathname: '/orders/[id]', params: { id: order.id } });
+            return;
+          }
+          setExistingOrder(order);
+          if (order.product) {
+            setProduct({
+              ...(order.product as unknown as Product),
+              price: order.totalPrice,
+              condition: '' as Product['condition'],
+              brand: order.product.brand ?? null,
+              size: order.product.size ?? null,
+              sellerId: order.sellerId,
+              seller: order.seller,
+              hold: null,
+            } as Product);
+          }
+        })
+        .catch((err) => show(errorText(err, 'Không tải được đơn hàng.'), 'error'))
+        .finally(() => setLoading(false));
+      return;
+    }
     productsApi
       .get(productId)
       .then((res) => setProduct(res.data))
       .catch((err) => show(errorText(err, 'Không tải được sản phẩm.'), 'error'))
       .finally(() => setLoading(false));
-  }, [productId, show]);
+  }, [orderId, productId, show]);
 
   const validate = () => {
     if (form.receiverName.trim().length < 2) return 'Nhập tên người nhận.';
@@ -68,15 +98,21 @@ export function CheckoutScreen({ productId }: { productId: string }) {
     }
     setSubmitting(true);
     try {
-      const res = await ordersApi.create({
-        productId,
+      const shipping = {
         receiverName: form.receiverName.trim(),
         receiverPhone: form.receiverPhone.trim(),
         shippingAddress: form.shippingAddress.trim(),
         note: form.note.trim() || undefined,
-      });
+      };
+      if (existingOrder) {
+        const res = await ordersApi.updateShipping(existingOrder.id, shipping);
+        show(res.data.paymentStatus === 'PAID' ? 'Đã lưu địa chỉ. Người bán sẽ gửi hàng cho bạn.' : 'Đã lưu địa chỉ. Hãy chuyển khoản cho người bán.', 'success');
+        router.replace({ pathname: '/orders/[id]', params: { id: res.data.id } });
+        return;
+      }
+      const res = await ordersApi.create({ productId, ...shipping });
       show('Đã tạo đơn. Hãy chuyển khoản cho người bán.', 'success');
-      router.replace({ pathname: '/orders/[id]', params: { id: res.data.id } });
+      router.replace({ pathname: '/orders/[id]', params: { id: res.data.id, placed: '1' } });
     } catch (err) {
       show(errorText(err, 'Không thể tạo đơn hàng.'), 'error');
     } finally {
@@ -104,6 +140,7 @@ export function CheckoutScreen({ productId }: { productId: string }) {
   const cover = imageUrl(product.images?.[0]);
   const shippingFee = 0;
   const total = product.price + shippingFee;
+  const prepaid = existingOrder?.paymentStatus === 'PAID';
   const holdLeft = product.hold?.heldByMe ? new Date(product.hold.expiresAt).getTime() - now : 0;
   const spec = [product.size && `Size ${product.size}`, CONDITION_VI[product.condition]].filter(Boolean).join(' · ');
 
@@ -216,7 +253,7 @@ export function CheckoutScreen({ productId }: { productId: string }) {
             <View style={sty.optionRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
                 <CheckCircle2 size={18} color={ed.primary} strokeWidth={2.2} />
-                <Text style={sty.body}>Chuyển khoản VietQR cho shop</Text>
+                <Text style={sty.body}>{prepaid ? 'Đã thanh toán qua ví REWORE (thắng đấu giá)' : 'Chuyển khoản VietQR cho shop'}</Text>
               </View>
               <QrCode size={20} color={ed.primary} strokeWidth={2} />
             </View>
@@ -254,11 +291,11 @@ export function CheckoutScreen({ productId }: { productId: string }) {
       {/* 9. Thanh thanh toán */}
       <View style={[sty.bottomBar, { paddingBottom: insets.bottom + 14 }]}>
         <View>
-          <Text style={sty.labelSm}>Tổng thanh toán</Text>
+          <Text style={sty.labelSm}>{prepaid ? 'Đã trả qua ví' : 'Tổng thanh toán'}</Text>
           <Text style={sty.barTotal}>{vnd(total)}</Text>
         </View>
         <TouchableOpacity style={[sty.payBtn, submitting && { opacity: 0.7 }]} onPress={submit} disabled={submitting} activeOpacity={0.9}>
-          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={sty.payBtnText}>Thanh toán ngay</Text>}
+          {submitting ? <ActivityIndicator color="#fff" /> : <Text style={sty.payBtnText}>{prepaid ? 'Lưu địa chỉ nhận hàng' : 'Thanh toán ngay'}</Text>}
         </TouchableOpacity>
       </View>
     </View>

@@ -1,10 +1,11 @@
 import { AxiosHeaders, create } from 'axios';
 import { getStoredToken } from '@/auth/tokenStorage';
+import { API_URL } from './baseUrl';
 
 let authToken: string | null = null;
 
 export const api = create({
-  baseURL: process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001',
+  baseURL: API_URL,
   timeout: 20000,
 });
 

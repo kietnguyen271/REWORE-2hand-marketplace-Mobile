@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ordersApi, type Order, type OrderPaymentInfo } from '@/api/rewore';
-import { AppButton } from '@/components/AppButton';
-import { colors } from '@/components/theme';
+import { ed } from '@/components/editorial';
+import { fonts } from '@/components/theme';
 import { copyText, errorText, vnd } from '@/utils/rewore';
 
 /** Người mua chuyển khoản thẳng cho người bán: mã VietQR của shop + nút "Tôi đã chuyển khoản". */
@@ -55,7 +55,9 @@ export function OrderPaymentPanel({ order, onChanged }: { order: Order; onChange
       {markedAt ? (
         <Text style={styles.done}>Bạn đã báo chuyển khoản. Người bán kiểm tra tài khoản và xác nhận để gửi hàng.</Text>
       ) : (
-        <AppButton title="Tôi đã chuyển khoản" onPress={markPaid} loading={busy} />
+        <TouchableOpacity style={[styles.btn, busy && { opacity: 0.7 }]} onPress={markPaid} disabled={busy} activeOpacity={0.9}>
+          {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Tôi đã chuyển khoản</Text>}
+        </TouchableOpacity>
       )}
       <Text style={styles.muted}>Kiểm tra kỹ tên chủ tài khoản trong app ngân hàng trước khi chuyển.</Text>
     </View>
@@ -77,19 +79,21 @@ function Row({ label, value, onCopy, strong, mono }: { label: string; value: str
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 10 },
-  lead: { color: colors.ink, lineHeight: 20 },
-  bold: { fontWeight: '800' },
-  qr: { width: 220, height: 260, alignSelf: 'center', backgroundColor: '#fff', borderRadius: 12 },
-  rows: { gap: 6 },
+  wrap: { gap: 12 },
+  lead: { fontFamily: fonts.body, fontSize: 14, color: ed.onSurface, lineHeight: 21 },
+  bold: { fontFamily: fonts.bold },
+  qr: { width: 220, height: 260, alignSelf: 'center', backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: ed.outlineVariant },
+  rows: { gap: 8, backgroundColor: ed.surfaceLow, borderRadius: 14, padding: 14 },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  rowLabel: { color: colors.muted, fontSize: 13 },
+  rowLabel: { fontFamily: fonts.medium, color: ed.onSurfaceVariant, fontSize: 13 },
   rowValueWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  rowValue: { color: colors.ink, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
-  strong: { color: colors.terracottaDark, fontWeight: '900' },
+  rowValue: { fontFamily: fonts.semi, color: ed.onSurface, fontSize: 14, flexShrink: 1, textAlign: 'right' },
+  strong: { fontFamily: fonts.serif, color: ed.primary, fontSize: 16 },
   mono: { fontFamily: 'monospace' },
-  copy: { color: colors.terracotta, fontWeight: '700', fontSize: 12 },
-  done: { color: colors.sage, fontWeight: '700', lineHeight: 20 },
-  muted: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  error: { color: colors.danger },
+  copy: { fontFamily: fonts.bold, color: ed.primary, fontSize: 12 },
+  btn: { minHeight: 48, borderRadius: 99, backgroundColor: ed.primary, alignItems: 'center', justifyContent: 'center' },
+  btnText: { fontFamily: fonts.semi, fontSize: 15, color: '#fff' },
+  done: { fontFamily: fonts.semi, color: ed.tertiary, lineHeight: 20 },
+  muted: { fontFamily: fonts.body, color: ed.outline, fontSize: 12, lineHeight: 18 },
+  error: { fontFamily: fonts.medium, color: ed.error },
 });

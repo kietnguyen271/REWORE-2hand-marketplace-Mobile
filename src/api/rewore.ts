@@ -1,8 +1,9 @@
 /* eslint-disable */
 // TỆP SINH TỰ ĐỘNG từ client/app/lib/api.ts bằng scripts/port-web-api.js — đừng sửa tay, sửa bên web rồi chạy lại script.
 import { getAuthToken } from "./client";
+import { API_URL } from "./baseUrl";
 
-export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:3001";
+export const API_BASE_URL = API_URL;
 
 /** Ảnh chọn từ máy (expo-image-picker) để gửi qua FormData của React Native. */
 export type UploadFile = { uri: string; name: string; type: string };
@@ -73,6 +74,12 @@ export type ApiItemResponse<T> = {
 export type ApiErrorResponse = {
   success: false;
   message: string;
+  code?: string;
+  required?: number;
+  available?: number;
+  shortfall?: number;
+  alreadyHeld?: number;
+  totalRequired?: number;
   errors?: Record<string, string[]>;
   stack?: string;
   requiresOtp?: boolean;
@@ -217,6 +224,17 @@ export type Auction = {
   endTime: string;
   status: AuctionStatus;
   winnerId: string | null;
+  escrowUserId?: string | null;
+  escrowAmount?: number;
+  order?: {
+    id: string;
+    status: OrderStatus;
+    paymentStatus?: PaymentStatus;
+    totalPrice?: number;
+    paidAt?: string | null;
+    shippingAddress?: string | null;
+    createdAt?: string;
+  } | null;
   product?: Product;
   seller?: SellerPublic;
   bids?: Bid[];
@@ -261,10 +279,23 @@ export type Order = {
   payoutPaidAt?: string | null;
   buyer?: Pick<User, "id" | "name" | "avatar" | "email">;
   seller?: SellerPublic;
-  product?: Pick<Product, "id" | "title" | "images" | "category" | "price" | "status" | "availabilityStatus"> | null;
+  product?: Pick<Product, "id" | "title" | "images" | "category" | "price" | "brand" | "size" | "status" | "availabilityStatus"> | null;
   auction?: Pick<Auction, "id" | "currentBid" | "endTime"> | null;
   createdAt: string;
   updatedAt: string;
+  /** Có trong danh sách đơn của người mua: đã đánh giá chưa. */
+  reviewed?: boolean;
+};
+
+export const REVIEW_TAGS = ["Đúng mô tả", "Chất liệu đẹp", "Đóng gói cẩn thận", "Giao hàng nhanh", "Shop thân thiện"] as const;
+export type ReviewTag = (typeof REVIEW_TAGS)[number];
+
+export type OrderReview = { id: string; orderId: string | null; rating: number; comment: string | null; createdAt: string };
+
+export type ShopReviews = {
+  average: number;
+  count: number;
+  items: { id: string; rating: number; comment: string | null; createdAt: string; reviewerName: string; reviewerAvatar: string | null }[];
 };
 
 export type WishlistItem = {
@@ -386,9 +417,26 @@ export type ConversationSummary = {
 
 export type ChatMessage = { id: string; senderId: string; senderType?: "buyer" | "seller"; body: string; createdAt: string };
 
+export type WalletTopupRequest = {
+  id: string;
+  amount: number;
+  transferCode: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  note: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+};
+
+export type ConversationWalletRequests = {
+  topups: WalletTopupRequest[];
+  withdrawals: (WalletWithdrawal & { qrUrl: string; bankCode: string; transferMemo: string })[];
+};
+
 export type ConversationDetail = {
   conversation: { id: string; role: "buyer" | "seller"; otherUser: ChatPartner; product: ConversationSummary["product"] };
   messages: ChatMessage[];
+  walletRequests?: ConversationWalletRequests | null;
 };
 
 export type PaymentInfo = {
@@ -410,7 +458,18 @@ export type OrderPaymentInfo = PaymentInfo & {
 
 export type WalletTransaction = {
   id: string;
-  type: "TOPUP" | "LISTING_FEE" | "LISTING_REFUND" | "WITHDRAWAL" | "WITHDRAWAL_REFUND" | "AUCTION_FORFEIT" | "AUCTION_COMPENSATION" | "AUCTION_PAYMENT" | "AUCTION_SALE";
+  type:
+    | "TOPUP"
+    | "LISTING_FEE"
+    | "LISTING_REFUND"
+    | "WITHDRAWAL"
+    | "WITHDRAWAL_REFUND"
+    | "AUCTION_FORFEIT"
+    | "AUCTION_COMPENSATION"
+    | "AUCTION_HOLD"
+    | "AUCTION_REFUND"
+    | "AUCTION_PAYMENT"
+    | "AUCTION_SALE";
   refId?: string | null;
   amount: number;
   balanceAfter: number;
@@ -431,22 +490,38 @@ export type WalletWithdrawal = {
 };
 
 export type AdminWithdrawal = WalletWithdrawal & {
-  user: { id: string; name: string; email: string; sellerProfile?: { shopName: string } | null };
+  user: { id: string; name: string; email: string; role?: string; sellerProfile?: { shopName: string } | null };
   qrUrl?: string;
   bankCode?: string;
   transferMemo?: string;
+  conversationId?: string | null;
+};
+
+export type AdminTopupRequest = WalletTopupRequest & {
+  conversationId?: string | null;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role?: string;
+    walletBalance?: number;
+    sellerProfile?: { shopName: string } | null;
+  };
 };
 
 export type WalletInfo = {
   balance: number;
   locked?: number;
+  heldInAuctions?: number;
   available?: number;
   depositPercent?: number;
   feePercent: number;
   minTopup: number;
   minWithdraw: number;
+  adminConversationId?: string | null;
   withdrawBank: { configured: boolean; bankName: string; accountNumber: string; accountName: string };
   withdrawals: WalletWithdrawal[];
+  topupRequests?: WalletTopupRequest[];
   transactions: WalletTransaction[];
   topup: {
     configured: boolean;
@@ -619,6 +694,12 @@ export type UpdateUserPayload = Partial<
 
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  required?: number;
+  available?: number;
+  shortfall?: number;
+  alreadyHeld?: number;
+  totalRequired?: number;
   errors?: Record<string, string[]>;
   requiresOtp?: boolean;
   requiresRegister?: boolean;
@@ -629,12 +710,30 @@ export class ApiError extends Error {
     message: string,
     status: number,
     errors?: Record<string, string[]>,
-    meta?: Pick<ApiErrorResponse, "requiresOtp" | "requiresRegister" | "email" | "retryAfter">
+    meta?: Pick<
+      ApiErrorResponse,
+      | "code"
+      | "required"
+      | "available"
+      | "shortfall"
+      | "alreadyHeld"
+      | "totalRequired"
+      | "requiresOtp"
+      | "requiresRegister"
+      | "email"
+      | "retryAfter"
+    >
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.errors = errors;
+    this.code = meta?.code;
+    this.required = meta?.required;
+    this.available = meta?.available;
+    this.shortfall = meta?.shortfall;
+    this.alreadyHeld = meta?.alreadyHeld;
+    this.totalRequired = meta?.totalRequired;
     this.requiresOtp = meta?.requiresOtp;
     this.requiresRegister = meta?.requiresRegister;
     this.email = meta?.email;
@@ -748,6 +847,12 @@ export async function apiRequest<T>(
       response.status,
       error.errors,
       {
+        code: error.code,
+        required: error.required,
+        available: error.available,
+        shortfall: error.shortfall,
+        alreadyHeld: error.alreadyHeld,
+        totalRequired: error.totalRequired,
         requiresOtp: error.requiresOtp,
         requiresRegister: error.requiresRegister,
         email: error.email,
@@ -817,6 +922,7 @@ export const usersApi = {
       auth: true,
     }),
   get: (id: string) => apiRequest<ApiItemResponse<User>>(`/api/users/${id}`),
+  reviews: (id: string, limit = 10) => apiRequest<ApiItemResponse<ShopReviews>>(`/api/users/${id}/reviews?limit=${limit}`),
   update: (id: string, payload: UpdateUserPayload) =>
     apiRequest<ApiItemResponse<User>>(`/api/users/${id}`, {
       method: "PUT",
@@ -941,6 +1047,11 @@ export const conversationsApi = {
       auth: true,
       body: JSON.stringify(payload),
     }),
+  startAdminSupport: () =>
+    apiRequest<ApiItemResponse<{ id: string }>>("/api/conversations/admin-support", {
+      method: "POST",
+      auth: true,
+    }),
   list: () => apiRequest<ApiItemResponse<ConversationSummary[]>>("/api/conversations", { auth: true }),
   unreadCount: () => apiRequest<ApiItemResponse<{ unread: number }>>("/api/conversations/unread-count", { auth: true }),
   messages: (id: string, after?: string) =>
@@ -975,13 +1086,31 @@ export const notificationsApi = {
 export const walletApi = {
   get: (amount?: number) =>
     apiRequest<ApiItemResponse<WalletInfo>>(`/api/wallet${amount ? `?amount=${amount}` : ""}`, { auth: true }),
-  balance: () => apiRequest<ApiItemResponse<{ balance: number }>>("/api/wallet/balance", { auth: true }),
+  balance: () =>
+    apiRequest<ApiItemResponse<{ balance: number; locked?: number; heldInAuctions?: number; available?: number }>>(
+      "/api/wallet/balance",
+      {
+        auth: true,
+      }
+    ),
+  requestTopup: (amount: number, note?: string) =>
+    apiRequest<ApiItemResponse<WalletTopupRequest> & { message: string; conversationId?: string | null }>(
+      "/api/wallet/topup-requests",
+      {
+        method: "POST",
+        auth: true,
+        body: JSON.stringify({ amount, note }),
+      }
+    ),
   withdraw: (amount: number, bank?: { bankName: string; accountNumber: string; accountName: string }) =>
-    apiRequest<ApiItemResponse<WalletWithdrawal> & { message: string }>("/api/wallet/withdrawals", {
-      method: "POST",
-      auth: true,
-      body: JSON.stringify({ amount, ...(bank ?? {}) }),
-    }),
+    apiRequest<ApiItemResponse<WalletWithdrawal> & { message: string; conversationId?: string | null }>(
+      "/api/wallet/withdrawals",
+      {
+        method: "POST",
+        auth: true,
+        body: JSON.stringify({ amount, ...(bank ?? {}) }),
+      }
+    ),
 };
 
 export const ordersApi = {
@@ -1023,6 +1152,27 @@ export const ordersApi = {
       method: "PATCH",
       auth: true,
       body: JSON.stringify({ status }),
+    }),
+  review: (id: string) => apiRequest<ApiItemResponse<OrderReview | null>>(`/api/orders/${id}/review`, { auth: true }),
+  createReview: (id: string, payload: { rating: number; comment?: string; tags?: ReviewTag[] }) =>
+    apiRequest<ApiItemResponse<OrderReview> & { message: string }>(`/api/orders/${id}/review`, {
+      method: "POST",
+      auth: true,
+      body: JSON.stringify(payload),
+    }),
+  updateShipping: (
+    id: string,
+    payload: {
+      receiverName: string;
+      receiverPhone: string;
+      shippingAddress: string;
+      note?: string;
+    }
+  ) =>
+    apiRequest<ApiItemResponse<Order> & { message: string }>(`/api/orders/${id}/shipping`, {
+      method: "PATCH",
+      auth: true,
+      body: JSON.stringify(payload),
     }),
 };
 
@@ -1374,15 +1524,36 @@ export const adminApi = {
       auth: true,
       body: JSON.stringify(payload),
     }),
+  topupRequests: (status?: "PENDING" | "APPROVED" | "REJECTED") =>
+    apiRequest<ApiItemResponse<AdminTopupRequest[]>>(
+      `/api/admin/topup-requests${status ? `?status=${status}` : ""}`,
+      { auth: true }
+    ),
+  approveTopup: (id: string) =>
+    apiRequest<ApiItemResponse<WalletTopupRequest & { balanceAfter: number }> & { message: string }>(
+      `/api/admin/topup-requests/${id}/approve`,
+      { method: "POST", auth: true }
+    ),
+  rejectTopup: (id: string, reason: string) =>
+    apiRequest<ApiItemResponse<WalletTopupRequest> & { message: string }>(
+      `/api/admin/topup-requests/${id}/reject`,
+      { method: "POST", auth: true, body: JSON.stringify({ reason }) }
+    ),
   withdrawals: () => apiRequest<ApiItemResponse<AdminWithdrawal[]>>("/api/admin/withdrawals", { auth: true }),
   completeWithdrawal: (id: string) =>
-    apiRequest<{ success: true; message: string }>(`/api/admin/withdrawals/${id}/complete`, { method: "PATCH", auth: true }),
+    apiRequest<{ success: true; message: string; data?: WalletWithdrawal & { conversationId?: string | null } }>(
+      `/api/admin/withdrawals/${id}/complete`,
+      { method: "PATCH", auth: true }
+    ),
   rejectWithdrawal: (id: string, reason: string) =>
-    apiRequest<{ success: true; message: string }>(`/api/admin/withdrawals/${id}/reject`, {
-      method: "PATCH",
-      auth: true,
-      body: JSON.stringify({ reason }),
-    }),
+    apiRequest<{ success: true; message: string; data?: WalletWithdrawal & { conversationId?: string | null } }>(
+      `/api/admin/withdrawals/${id}/reject`,
+      {
+        method: "PATCH",
+        auth: true,
+        body: JSON.stringify({ reason }),
+      }
+    ),
   updateUser: (id: string, payload: { name?: string; email?: string; phone?: string; address?: string; password?: string }) =>
     apiRequest<ApiItemResponse<User> & { message: string }>(`/api/admin/users/${id}`, { method: "PATCH", auth: true, body: JSON.stringify(payload) }),
   deleteUser: (id: string) =>

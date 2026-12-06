@@ -30,6 +30,7 @@ import {
   User,
 } from 'lucide-react-native';
 import { authApi } from '@/api/endpoints';
+import { API_URL } from '@/api/baseUrl';
 import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
 import { getErrorMessage } from '@/utils/format';
@@ -100,10 +101,16 @@ export function LoginScreen() {
   const show = useToastStore(s => s.show);
 
   const submit = async () => {
-    if (!email || !password) { show('Vui lòng nhập email và mật khẩu.', 'error'); return; }
+    const cleanEmail = email.trim();
+    if (!cleanEmail) { show('Vui lòng nhập email.', 'error'); return; }
+    if (!password) { show('Vui lòng nhập mật khẩu.', 'error'); return; }
     try {
-      const result = await login(email.trim(), password);
-      if (result === 'otp') { router.replace({ pathname: '/(auth)/verify-otp', params: { email } }); return; }
+      const result = await login(cleanEmail, password);
+      if (result === 'otp') {
+        show('Tài khoản chưa xác thực email. Nhập mã OTP để tiếp tục.', 'info');
+        router.push({ pathname: '/(auth)/verify-otp', params: { email: useAuthStore.getState().pendingOtpEmail || cleanEmail } });
+        return;
+      }
       router.replace('/(tabs)');
     } catch (error) { show(getErrorMessage(error), 'error'); }
   };
@@ -123,12 +130,14 @@ export function LoginScreen() {
               <Field label="Mật khẩu" value={password} onChangeText={setPassword} placeholder="••••••••" icon={Lock} secure onSubmit={submit} />
             </View>
             <View style={sty.optionsRow}>
-              <View /><TouchableOpacity onPress={() => router.push('/(auth)/forgot-password')}><Text style={sty.forgotText}>Quên mật khẩu?</Text></TouchableOpacity>
+              <View /><TouchableOpacity onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: email.trim() ? { email: email.trim() } : {} })}><Text style={sty.forgotText}>Quên mật khẩu?</Text></TouchableOpacity>
             </View>
             <PrimaryBtn title="Đăng nhập" onPress={submit} loading={loading} />
           </View>
           <View style={sty.footer}>
             <Text style={sty.footerText}>Chưa có tài khoản? <Text style={sty.footerLink} onPress={() => router.push('/(auth)/register')}>Tạo tài khoản</Text></Text>
+            {/* Chỉ hiện khi dev: biết app đang gọi server nào, dễ dò lỗi đăng nhập. */}
+            {__DEV__ ? <Text style={[sty.footerText, { fontSize: 11, opacity: 0.6, marginTop: 8 }]}>Server: {API_URL}</Text> : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -248,10 +257,10 @@ export function VerifyOtpScreen({ initialEmail }: { initialEmail?: string }) {
 type ForgotStep = 'email' | 'otp' | 'password' | 'done';
 const RESEND_SECONDS = 60;
 
-export function ForgotPasswordScreen() {
+export function ForgotPasswordScreen({ initialEmail }: { initialEmail?: string }) {
   const show = useToastStore(s => s.show);
   const [step, setStep] = useState<ForgotStep>('email');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(initialEmail || '');
   const [otp, setOtp] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [password, setPassword] = useState('');
