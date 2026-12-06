@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, router } from 'expo-router';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GateModal } from '@/components/GateModal';
 import { colors, fonts } from '@/components/theme';
 import { hasSellerAccess, useAuthStore } from '@/stores/authStore';
-import { Home, CalendarDays, Gavel, MessageCircle, User as UserIcon } from 'lucide-react-native';
+import { Home, CalendarDays, Gavel, MessageCircle, Store, User as UserIcon } from 'lucide-react-native';
 
 /** Small terracotta lock dot for tabs that require login */
 function LockDot() {
@@ -165,8 +165,16 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="seller-studio"
           options={{
-            title: 'Seller',
+            title: 'Kênh bán',
             href: hasSellerAccess(user) ? '/(tabs)/seller-studio' : null,
+            tabBarIcon: ({ color, focused }) => <Store color={color} strokeWidth={focused ? 2.4 : 1.9} size={22} />,
+          }}
+          listeners={{
+            // Người bán có giao diện riêng: bấm tab này là chuyển sang kênh người bán.
+            tabPress: (e) => {
+              e.preventDefault();
+              router.replace('/seller' as never);
+            },
           }}
         />
       </Tabs>

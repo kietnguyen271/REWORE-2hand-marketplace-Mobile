@@ -1,8 +1,9 @@
 import { Redirect } from 'expo-router';
+import { hasSellerAccess, useAuthStore } from '@/stores/authStore';
 
-// Always go to the tabs shell. The Home tab supports guest mode
-// (shows content, gates actions behind login). Auth-required tabs
-// prevent navigation via tabPress listener + show lock badges.
+// Người bán (admin cấp tài khoản) vào thẳng kênh người bán; còn lại vào giao diện mua sắm.
+// Tab Home hỗ trợ khách (chưa đăng nhập); các tab cần đăng nhập tự chặn bằng tabPress.
 export default function IndexRoute() {
-  return <Redirect href="/(tabs)" />;
+  const user = useAuthStore((s) => s.user);
+  return <Redirect href={(hasSellerAccess(user) ? '/seller' : '/(tabs)') as never} />;
 }

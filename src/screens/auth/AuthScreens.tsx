@@ -31,7 +31,7 @@ import {
 } from 'lucide-react-native';
 import { authApi } from '@/api/endpoints';
 import { API_URL } from '@/api/baseUrl';
-import { useAuthStore } from '@/stores/authStore';
+import { hasSellerAccess, useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
 import { getErrorMessage } from '@/utils/format';
 
@@ -111,7 +111,7 @@ export function LoginScreen() {
         router.push({ pathname: '/(auth)/verify-otp', params: { email: useAuthStore.getState().pendingOtpEmail || cleanEmail } });
         return;
       }
-      router.replace('/(tabs)');
+      router.replace((hasSellerAccess(useAuthStore.getState().user) ? '/seller' : '/(tabs)') as never);
     } catch (error) { show(getErrorMessage(error), 'error'); }
   };
 

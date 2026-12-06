@@ -31,7 +31,7 @@ import { StoryViewer } from '@/components/StoryViewer';
 import { GateModal } from '@/components/GateModal';
 import { fonts } from '@/components/theme';
 import { formatCountdown, useNow } from '@/hooks/useNow';
-import { CATEGORY_OPTIONS } from '@/screens/seller/SellerScreens';
+import { CATEGORY_OPTIONS } from '@/screens/seller/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { formatVnd } from '@/utils/format';
 import { imageUrl } from '@/utils/rewore';

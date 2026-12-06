@@ -14,7 +14,7 @@ import { GateModal } from '@/components/GateModal';
 import { ShopReviewsList } from '@/components/ShopReviewsList';
 import { CONDITION_VI, ed, edShadow } from '@/components/editorial';
 import { fonts } from '@/components/theme';
-import { CATEGORY_OPTIONS } from '@/screens/seller/SellerScreens';
+import { CATEGORY_OPTIONS } from '@/screens/seller/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
 import { errorText, imageUrl, vnd } from '@/utils/rewore';

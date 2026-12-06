@@ -40,3 +40,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Thư mục native sinh bởi `npx expo prebuild` (tạo lại được từ app.json)
+/android
+/ios

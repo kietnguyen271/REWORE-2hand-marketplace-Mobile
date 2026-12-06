@@ -7,7 +7,7 @@ import { productsApi, sellerDisplayName, wishlistApi, type Product } from '@/api
 import { EmptyState, LoadingState } from '@/components/StateViews';
 import { colors, typography } from '@/components/theme';
 import { FadeInUp, PressableScale, softShadow } from '@/components/motion';
-import { CATEGORY_OPTIONS } from '@/screens/seller/SellerScreens';
+import { CATEGORY_OPTIONS } from '@/screens/seller/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { imageUrl, vnd } from '@/utils/rewore';
 

@@ -25,7 +25,7 @@ import { cartApi, conversationsApi, holdsApi, productsApi, sellerDisplayName, wi
 import { CONDITION_VI, ed, edShadow } from '@/components/editorial';
 import { fonts } from '@/components/theme';
 import { formatCountdown, useNow } from '@/hooks/useNow';
-import { CATEGORY_OPTIONS } from '@/screens/seller/SellerScreens';
+import { CATEGORY_OPTIONS } from '@/screens/seller/kit';
 import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
 import { errorText, imageUrl, vnd } from '@/utils/rewore';
