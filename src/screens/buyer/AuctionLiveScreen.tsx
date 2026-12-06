@@ -27,19 +27,26 @@ export function AuctionLiveScreen({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [wallet, setWallet] = useState<{ available: number; pct: number } | null>(null);
   const [topup, setTopup] = useState<{ required: number; amount: number } | null>(null);
+  // Tiền mình đang giữ trong phiên: bị vượt giá vẫn giữ, ra giá tiếp chỉ trừ thêm phần chênh.
+  const [myHeld, setMyHeld] = useState(0);
   const now = useNow(1000);
 
   const load = useCallback(async () => {
     try {
-      const [a, b] = await Promise.all([auctionsApi.get(id), bidsApi.forAuction(id, { limit: 20 })]);
+      const [a, b, h] = await Promise.all([
+        auctionsApi.get(id),
+        bidsApi.forAuction(id, { limit: 20 }),
+        user ? bidsApi.held(id).catch(() => null) : Promise.resolve(null),
+      ]);
       setAuction(a.data);
       setBids(b.data);
+      setMyHeld(h?.data.held ?? 0);
     } catch (err) {
       show(errorText(err, 'Không tải được phiên đấu giá.'), 'error');
     } finally {
       setLoading(false);
     }
-  }, [id, show]);
+  }, [id, show, user]);
 
   const loadWallet = useCallback(() => {
     if (!user) return;
@@ -83,15 +90,18 @@ export function AuctionLiveScreen({ id }: { id: string }) {
   const leading = bids[0]?.bidderId === user?.id;
   const cover = imageUrl(auction.product?.images?.[0]);
   const effective = amount || minBid;
-  const holdAmount = wallet && wallet.pct >= 100 ? effective : wallet && wallet.pct > 0 ? Math.max(10000, Math.round((effective * wallet.pct) / 100)) : 0;
+  const holdFor = (value: number, pct: number) => (pct >= 100 ? value : pct > 0 ? Math.max(10000, Math.round((value * pct) / 100)) : 0);
+  const holdAmount = wallet ? holdFor(effective, wallet.pct) : 0;
+  const extraNeed = Math.max(0, holdAmount - myHeld);
 
   const placeBid = async (value = effective) => {
     if (!user) return router.push('/(auth)/login');
     if (value < minBid) return show(`Giá tối thiểu ${vnd(minBid)}.`, 'error');
     setBusy(true);
     try {
-      await bidsApi.create({ auctionId: auction.id, amount: value });
-      show('Đã ra giá!', 'success');
+      const res = await bidsApi.create({ auctionId: auction.id, amount: value });
+      if (typeof res.totalHeld === 'number') setMyHeld(res.totalHeld);
+      show(res.extraHeld ? `Đã ra giá! Trừ thêm ${vnd(res.extraHeld)} từ ví.` : 'Đã ra giá!', 'success');
       setAmount(0);
       loadWallet();
       void load();
@@ -99,9 +109,11 @@ export function AuctionLiveScreen({ id }: { id: string }) {
       if (err instanceof ApiError && err.status === 402) {
         // Chưa đủ tiền trong ví: mở QR nạp đúng số còn thiếu, nạp xong tự ra giá lại.
         const res = await walletApi.get().catch(() => null);
+        // Chỉ cần nạp phần còn thiếu = (số phải giữ − số đã giữ trong phiên) − số dư khả dụng.
         const pct = res?.data.depositPercent ?? 100;
-        const need = pct >= 100 ? value : Math.max(10000, Math.round((value * pct) / 100));
-        setTopup({ required: need + (res?.data.locked ?? 0), amount: value });
+        const extra = Math.max(0, holdFor(value, pct) - myHeld);
+        const available = res?.data.available ?? res?.data.balance ?? 0;
+        setTopup({ required: Math.max(10000, extra - available), amount: value });
       } else {
         show(errorText(err, 'Không ra giá được.'), 'error');
       }
@@ -178,8 +190,11 @@ export function AuctionLiveScreen({ id }: { id: string }) {
           {amount > 0 && amount < minBid ? <Text style={styles.error}>Giá bạn nhập thấp hơn mức tối thiểu {vnd(minBid)}.</Text> : null}
           {wallet && wallet.pct > 0 ? (
             <Text style={styles.muted}>
-              {wallet.pct >= 100 ? 'Số tiền ra giá' : `Tiền cọc ${wallet.pct}%`} = {vnd(holdAmount)} · Ví khả dụng {vnd(wallet.available)}.
-              {wallet.pct >= 100 ? ' Tiền nằm trong ví đến khi phiên kết thúc: thắng tự chuyển cho người bán, thua tự hoàn lại.' : ''}
+              {myHeld > 0
+                ? `Đã giữ trong phiên ${vnd(myHeld)} · Ra giá ${vnd(effective)} chỉ trừ thêm ${vnd(extraNeed)}`
+                : `${wallet.pct >= 100 ? 'Số tiền ra giá' : `Tiền cọc ${wallet.pct}%`} = ${vnd(holdAmount)}`}
+              {` · Ví khả dụng ${vnd(wallet.available)}.`}
+              {' Tiền ra giá được giữ trong phiên; bị vượt giá vẫn giữ nên lần sau chỉ nộp thêm phần chênh. Hết phiên ai giá cao nhất thắng, người thua được hoàn lại toàn bộ.'}
             </Text>
           ) : null}
           <AppButton title="Ra giá" onPress={() => placeBid()} loading={busy} disabled={effective < minBid} />

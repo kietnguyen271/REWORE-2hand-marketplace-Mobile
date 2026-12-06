@@ -127,7 +127,7 @@ export function WalletScreen() {
   const subtitle = isSeller
     ? `Ví dùng để trả phí sàn ${info.feePercent}% khi đăng bán.`
     : (info.depositPercent ?? 0) >= 100
-      ? 'Ra giá đấu giá: tiền được giữ trong ví đến khi phiên kết thúc.'
+      ? 'Ra giá đấu giá: tiền được giữ trong phiên, ra giá tiếp chỉ nộp thêm phần chênh. Không thắng sẽ được hoàn lại.'
       : 'Nạp tiền bằng QR và rút về ngân hàng khi cần.';
 
   return (
