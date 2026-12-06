@@ -48,11 +48,11 @@ export function ImagePickerField({ label, multiple, onChange }: Props) {
           images.map((image) => <Image key={image.uri} source={{ uri: image.uri }} style={styles.preview} resizeMode="contain" />)
         ) : (
           <View style={[styles.preview, styles.empty]}>
-            <Text style={styles.emptyText}>Chua co anh</Text>
+            <Text style={styles.emptyText}>Chưa có ảnh</Text>
           </View>
         )}
       </View>
-      <AppButton title={multiple ? 'Chon anh' : 'Chon file'} variant="secondary" onPress={pick} />
+      <AppButton title={multiple ? 'Chọn ảnh' : 'Chọn tệp'} variant="secondary" onPress={pick} />
     </View>
   );
 }

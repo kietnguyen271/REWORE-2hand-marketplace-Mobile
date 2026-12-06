@@ -77,7 +77,7 @@ function HeroStrip({ quote }: { quote: string }) {
   );
 }
 
-function Field({ label, value, onChangeText, placeholder, secure, keyboardType = 'default', autoCapitalize = 'none', icon: Icon, hint }: { label: string; value: string; onChangeText: (t: string) => void; placeholder?: string; secure?: boolean; keyboardType?: any; autoCapitalize?: any; icon?: any; hint?: string }) {
+function Field({ label, value, onChangeText, placeholder, secure, keyboardType = 'default', autoCapitalize = 'none', icon: Icon, hint, onSubmit }: { label: string; value: string; onChangeText: (t: string) => void; placeholder?: string; secure?: boolean; keyboardType?: any; autoCapitalize?: any; icon?: any; hint?: string; onSubmit?: () => void }) {
   const [focused, setFocused] = useState(false);
   const [showPw, setShowPw] = useState(false);
   return (
@@ -85,7 +85,7 @@ function Field({ label, value, onChangeText, placeholder, secure, keyboardType =
       <Text style={sty.label}>{label}</Text>
       <View style={[sty.inputRow, focused && sty.inputFocused]}>
         {Icon && <Icon size={16} color={focused ? C.text : C.placeholder} strokeWidth={2} />}
-        <TextInput style={sty.input} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={C.placeholder} secureTextEntry={secure && !showPw} autoCapitalize={autoCapitalize} keyboardType={keyboardType} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} autoCorrect={false} />
+        <TextInput style={sty.input} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={C.placeholder} secureTextEntry={secure && !showPw} autoCapitalize={autoCapitalize} keyboardType={keyboardType} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} autoCorrect={false} onSubmitEditing={onSubmit} returnKeyType={onSubmit ? 'go' : undefined} />
         {secure && <TouchableOpacity onPress={() => setShowPw(p => !p)} hitSlop={8}>{showPw ? <EyeOff size={17} color={C.placeholder} strokeWidth={1.8} /> : <Eye size={17} color={C.placeholder} strokeWidth={1.8} />}</TouchableOpacity>}
       </View>
       {hint ? <Text style={sty.hint}>{hint}</Text> : null}
@@ -159,7 +159,7 @@ export function LoginScreen() {
             <Text style={sty.cardSub}>Đăng nhập để tiếp tục với REWORE.</Text>
             <View style={{ gap: 14, marginTop: 18 }}>
               <Field label="Email" value={email} onChangeText={setEmail} placeholder="name@example.com" icon={Mail} keyboardType="email-address" />
-              <Field label="Mật khẩu" value={password} onChangeText={setPassword} placeholder="••••••••" icon={Lock} secure />
+              <Field label="Mật khẩu" value={password} onChangeText={setPassword} placeholder="••••••••" icon={Lock} secure onSubmit={submit} />
             </View>
             <View style={sty.optionsRow}>
               <View /><TouchableOpacity onPress={() => router.push('/(auth)/forgot-password')}><Text style={sty.forgotText}>Quên mật khẩu?</Text></TouchableOpacity>

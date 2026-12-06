@@ -25,7 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Heart, History, Settings, Gavel, MessageSquare, Bell, PackageCheck, CalendarX2, Star, ChevronRight, Clock, Wallet } from 'lucide-react-native';
 import { colors } from '@/components/theme';
 import { useAuthStore } from '@/stores/authStore';
-import { authApi, holdsApi } from '@/api/rewore';
+import { authApi, bidsApi, holdsApi, ordersApi } from '@/api/rewore';
 import { router, useFocusEffect } from 'expo-router';
 import { imageUrl } from '@/utils/rewore';
 import type { HeldItem } from '@/stores/holdStore';
@@ -174,11 +174,31 @@ export function ProfileScreen() {
   const logout = useAuthStore((s) => s.logout);
   const [reputationScore, setReputationScore] = useState<number>((user as { reputation?: number } | null)?.reputation ?? 100);
   const [heldItems, setHeldItems] = useState<HeldItem[]>([]);
+  const [stats, setStats] = useState({ completed: 0, holdExpired: 0, joined: 0, won: 0 });
 
   // Điểm uy tín và các món đang giữ lấy từ server.
   const loadProfileData = useCallback(() => {
     if (!user) return;
-    authApi.reputation().then((res) => setReputationScore(res.data.score)).catch(() => undefined);
+    authApi
+      .reputation()
+      .then((res) => {
+        setReputationScore(res.data.score);
+        const expired = (res.data.events ?? []).filter((e: { reason: string }) => e.reason === 'HOLD_EXPIRED').length;
+        setStats((s) => ({ ...s, holdExpired: expired }));
+      })
+      .catch(() => undefined);
+    ordersApi
+      .list({ role: 'buyer', limit: 50 })
+      .then((res) => setStats((s) => ({ ...s, completed: res.data.filter((o) => o.status === 'COMPLETED' || o.status === 'DELIVERED').length })))
+      .catch(() => undefined);
+    bidsApi
+      .myBids({ limit: 50 })
+      .then((res) => {
+        const auctions = new Map<string, boolean>();
+        for (const bid of res.data) auctions.set(bid.auctionId, auctions.get(bid.auctionId) || bid.auction?.winnerId === user.id);
+        setStats((s) => ({ ...s, joined: auctions.size, won: [...auctions.values()].filter(Boolean).length }));
+      })
+      .catch(() => undefined);
     holdsApi
       .mine()
       .then((res) =>
@@ -261,7 +281,8 @@ export function ProfileScreen() {
           <View style={styles.headerOverlay} />
 
           <View style={styles.headerTop}>
-            <View style={{ width: 60 }} /> {/* Spacer */}
+            {/* Spacer */}
+            <View style={{ width: 60 }} />
             <Text style={styles.handleText}>{handle}</Text>
             <View style={styles.headerIcons}>
               <TouchableOpacity hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }} onPress={() => Alert.alert('Cài đặt')}>
@@ -340,7 +361,7 @@ export function ProfileScreen() {
                 <View style={styles.statRow}>
                   <PackageCheck color="#736456" size={16} strokeWidth={2} />
                   <View style={styles.statTexts}>
-                    <Text style={styles.statValue}>156</Text>
+                    <Text style={styles.statValue}>{stats.completed}</Text>
                     <Text style={styles.statLabel}>Giao dịch thành công</Text>
                   </View>
                 </View>
@@ -348,7 +369,7 @@ export function ProfileScreen() {
                 <View style={styles.statRow}>
                   <CalendarX2 color="#736456" size={16} strokeWidth={2} />
                   <View style={styles.statTexts}>
-                    <Text style={styles.statValue}>2</Text>
+                    <Text style={styles.statValue}>{stats.holdExpired}</Text>
                     <Text style={styles.statLabel}>Lần quá hạn giữ hàng</Text>
                   </View>
                 </View>
@@ -356,7 +377,7 @@ export function ProfileScreen() {
                 <View style={styles.statRow}>
                   <Gavel color="#736456" size={16} strokeWidth={2} />
                   <View style={styles.statTexts}>
-                    <Text style={styles.statValue}>12</Text>
+                    <Text style={styles.statValue}>{stats.won}</Text>
                     <Text style={styles.statLabel}>Lần thắng đấu giá</Text>
                   </View>
                 </View>
@@ -364,8 +385,8 @@ export function ProfileScreen() {
                 <View style={styles.statRow}>
                   <Star color="#736456" size={16} strokeWidth={2} />
                   <View style={styles.statTexts}>
-                    <Text style={styles.statValue}>48</Text>
-                    <Text style={styles.statLabel}>Đánh giá từ shop</Text>
+                    <Text style={styles.statValue}>{stats.joined}</Text>
+                    <Text style={styles.statLabel}>Phiên đấu giá đã tham gia</Text>
                   </View>
                 </View>
               </View>
@@ -403,7 +424,7 @@ export function ProfileScreen() {
               </View>
               <View>
                 <Text style={styles.auctionTitle}>Hoạt động đấu giá</Text>
-                <Text style={styles.auctionSub}>4 phiên tham gia • 1 thắng</Text>
+                <Text style={styles.auctionSub}>{stats.joined} phiên tham gia • {stats.won} thắng</Text>
               </View>
             </View>
             <View style={styles.auctionRight}>
