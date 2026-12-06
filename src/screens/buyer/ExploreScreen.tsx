@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Heart, Search } from 'lucide-react-native';
 import { productsApi, sellerDisplayName, wishlistApi, type Product } from '@/api/rewore';
@@ -23,8 +23,10 @@ const PAGE = 20;
 /** Khám phá: tìm kiếm, lọc danh mục, sắp xếp và lưới sản phẩm thật (cuộn để tải thêm). */
 export function ExploreScreen() {
   const user = useAuthStore((state) => state.user);
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
+  // Từ Home có thể mở Khám phá kèm từ khoá (?q=...).
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  const [search, setSearch] = useState(typeof q === 'string' ? q : '');
+  const [query, setQuery] = useState(typeof q === 'string' ? q : '');
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState<Sort>('newest');
   const [items, setItems] = useState<Product[]>([]);

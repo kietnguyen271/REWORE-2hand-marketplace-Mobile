@@ -19,6 +19,17 @@ export const typography = {
   body: Platform.select({ ios: 'System', android: 'sans-serif', default: 'sans-serif' }),
 };
 
+// Font editorial (nạp ở src/app/_layout.tsx). Dùng fontFamily, không kèm fontWeight để Android không đổi sang font hệ thống.
+export const fonts = {
+  serif: 'PlayfairDisplay_700Bold',
+  serifSemi: 'PlayfairDisplay_600SemiBold',
+  body: 'Manrope_400Regular',
+  medium: 'Manrope_500Medium',
+  semi: 'Manrope_600SemiBold',
+  bold: 'Manrope_700Bold',
+  extra: 'Manrope_800ExtraBold',
+};
+
 export const spacing = {
   screen: 18,
 };

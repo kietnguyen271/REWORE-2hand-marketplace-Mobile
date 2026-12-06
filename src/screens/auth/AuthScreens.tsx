@@ -22,16 +22,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
-  Circle,
   Eye,
   EyeOff,
   Lock,
   Mail,
   Phone,
-  ShieldCheck,
-  ShoppingBag,
-  Store,
   User,
 } from 'lucide-react-native';
 import { authApi } from '@/api/endpoints';
@@ -45,12 +40,6 @@ const C = {
   border: '#DBC1B9', borderFocus: '#231A11', text: '#231A11', muted: '#55433D',
   placeholder: '#88726C', line: '#EDD8C8',
 };
-type RoleId = 'buyer' | 'seller' | 'admin';
-const ROLES = [
-  { id: 'buyer' as RoleId, label: 'Buyer', sub: 'Browse drops, hold items, join live auctions & bid.', Icon: ShoppingBag, iconBg: '#FFDBD0', iconColor: '#974226' },
-  { id: 'seller' as RoleId, label: 'Shop Owner', sub: 'Manage drops, live auctions, inventory & payouts.', Icon: Store, iconBg: '#EDE1D2', iconColor: '#55433D' },
-  { id: 'admin' as RoleId, label: 'Platform Admin', sub: 'Appeals, trust score audits & verification.', Icon: ShieldCheck, iconBg: '#DAE9B5', iconColor: '#556138' },
-];
 
 function AuthHeader() {
   const insets = useSafeAreaInsets();
@@ -104,37 +93,9 @@ function PrimaryBtn({ title, onPress, loading }: { title: string; onPress: () =>
   );
 }
 
-function OrDivider() {
-  return (
-    <View style={sty.dividerRow}>
-      <View style={sty.dividerLine} /><Text style={sty.dividerText}>OR CONTINUE AS</Text><View style={sty.dividerLine} />
-    </View>
-  );
-}
-
-function RoleCard({ role, selected, onSelect }: { role: typeof ROLES[0]; selected: boolean; onSelect: () => void }) {
-  return (
-    <TouchableOpacity style={[sty.roleCard, selected && sty.roleCardSelected]} onPress={onSelect} activeOpacity={0.85}>
-      <View style={[sty.roleIcon, { backgroundColor: role.iconBg }]}><role.Icon size={18} color={role.iconColor} strokeWidth={1.8} /></View>
-      <View style={{ flex: 1 }}><Text style={sty.roleLabel}>{role.label}</Text><Text style={sty.roleSub} numberOfLines={1}>{role.sub}</Text></View>
-      {selected ? <CheckCircle2 size={18} color={C.primary} strokeWidth={2} /> : <Circle size={18} color={C.border} strokeWidth={1.5} />}
-    </TouchableOpacity>
-  );
-}
-
-function OutlineBtn({ title, onPress }: { title: string; onPress: () => void }) {
-  return (
-    <TouchableOpacity style={sty.outlineBtn} onPress={onPress} activeOpacity={0.85}>
-      <Text style={sty.outlineBtnText}>{title}</Text>
-      <ArrowRight size={15} color={C.primary} strokeWidth={2.5} />
-    </TouchableOpacity>
-  );
-}
-
 export function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [selectedRole, setSelectedRole] = useState<RoleId>('buyer');
   const { login, loading } = useAuthStore();
   const show = useToastStore(s => s.show);
 
@@ -165,13 +126,6 @@ export function LoginScreen() {
               <View /><TouchableOpacity onPress={() => router.push('/(auth)/forgot-password')}><Text style={sty.forgotText}>Quên mật khẩu?</Text></TouchableOpacity>
             </View>
             <PrimaryBtn title="Đăng nhập" onPress={submit} loading={loading} />
-            <OrDivider />
-            <View style={{ gap: 8 }}>
-              {ROLES.map(r => <RoleCard key={r.id} role={r} selected={selectedRole === r.id} onSelect={() => setSelectedRole(r.id)} />)}
-            </View>
-            <View style={{ marginTop: 8 }}>
-              <OutlineBtn title={`Vào với tư cách ${ROLES.find(r => r.id === selectedRole)?.label}`} onPress={submit} />
-            </View>
           </View>
           <View style={sty.footer}>
             <Text style={sty.footerText}>Chưa có tài khoản? <Text style={sty.footerLink} onPress={() => router.push('/(auth)/register')}>Tạo tài khoản</Text></Text>
@@ -189,7 +143,6 @@ export function RegisterScreen() {
   const [password, setPassword] = useState('');
   const [confirmPw, setConfirmPw] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<RoleId>('buyer');
   const { register } = useAuthStore();
   const show = useToastStore(s => s.show);
 
@@ -226,13 +179,6 @@ export function RegisterScreen() {
               <Text style={sty.termsText}>Tôi đồng ý với <Text style={sty.termsLink}>Điều khoản dịch vụ</Text> và <Text style={sty.termsLink}>Chính sách bảo mật</Text></Text>
             </TouchableOpacity>
             <PrimaryBtn title="Tạo tài khoản" onPress={submit} />
-            <OrDivider />
-            <View style={{ gap: 8 }}>
-              {ROLES.map(r => <RoleCard key={r.id} role={r} selected={selectedRole === r.id} onSelect={() => setSelectedRole(r.id)} />)}
-            </View>
-            <View style={{ marginTop: 8 }}>
-              <OutlineBtn title={`Tiếp tục với tư cách ${ROLES.find(r => r.id === selectedRole)?.label}`} onPress={submit} />
-            </View>
           </View>
           <View style={sty.footer}>
             <Text style={sty.footerText}>Đã có tài khoản? <Text style={sty.footerLink} onPress={() => router.push('/(auth)/login')}>Đăng nhập</Text></Text>
@@ -460,16 +406,6 @@ const sty = StyleSheet.create({
   forgotText: { fontSize: 12.5, color: C.primary, fontWeight: '700' },
   primaryBtn: { height: 52, backgroundColor: C.primary, borderRadius: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, shadowColor: C.primary, shadowOpacity: 0.28, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   primaryBtnText: { fontSize: 15, fontWeight: '800', color: C.onPrimary, letterSpacing: 0.3 },
-  dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 18 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: C.line },
-  dividerText: { fontSize: 10.5, fontWeight: '700', color: C.muted, letterSpacing: 1.2 },
-  roleCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, borderWidth: 1.5, borderColor: C.border, backgroundColor: '#FFFCFA' },
-  roleCardSelected: { borderColor: C.primary, backgroundColor: '#FFF1E8' },
-  roleIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  roleLabel: { fontSize: 13.5, fontWeight: '700', color: C.text },
-  roleSub: { fontSize: 11, color: C.muted, marginTop: 1.5 },
-  outlineBtn: { height: 50, borderRadius: 16, borderWidth: 2, borderColor: C.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  outlineBtnText: { fontSize: 13, fontWeight: '800', color: C.primary, letterSpacing: 0.2 },
   termsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginTop: 14, marginBottom: 6 },
   checkbox: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: C.border, alignItems: 'center', justifyContent: 'center', flexShrink: 0, marginTop: 1 },
   checkboxOn: { backgroundColor: C.primary, borderColor: C.primary },

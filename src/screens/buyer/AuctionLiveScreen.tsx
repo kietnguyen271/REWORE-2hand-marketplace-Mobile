@@ -1,34 +1,58 @@
+/**
+ * Phòng đấu giá — thiết kế theo bản Stitch: ảnh lớn có đếm ngược, thẻ món + shop, thẻ giá hiện tại,
+ * lịch sử ra giá cập nhật trực tiếp, thanh ra giá cố định ở đáy. Dữ liệu thật: phiên, lượt ra giá,
+ * ví (tiền giữ trong phiên: bị vượt vẫn giữ, ra giá tiếp chỉ nộp thêm phần chênh), yêu thích, chia sẻ.
+ */
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  Share,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { router } from 'expo-router';
-import { ApiError, auctionsApi, bidsApi, walletApi, type Auction, type Bid } from '@/api/rewore';
-import { AppButton } from '@/components/AppButton';
-import { AppScreen } from '@/components/AppScreen';
-import { Card } from '@/components/Section';
-import { LoadingState } from '@/components/StateViews';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowLeft, BadgeCheck, Clock, Gavel, Heart, Share2, ShieldCheck, Wallet } from 'lucide-react-native';
+import { ApiError, auctionsApi, bidsApi, sellerDisplayName, walletApi, wishlistApi, type Auction, type Bid } from '@/api/rewore';
 import { TopupSheet } from '@/components/TopupSheet';
-import { colors } from '@/components/theme';
-import { BrandGradient, PulseDot, softShadow } from '@/components/motion';
+import { CONDITION_VI, ed, edShadow, timeAgo } from '@/components/editorial';
+import { fonts } from '@/components/theme';
 import { formatCountdown, useNow } from '@/hooks/useNow';
 import { useAuthStore } from '@/stores/authStore';
 import { useToastStore } from '@/stores/toastStore';
 import { errorText, imageUrl, vnd } from '@/utils/rewore';
 
 const num = (v: number) => new Intl.NumberFormat('vi-VN').format(v);
+const STEPS = [1, 2, 4];
 
-/** Phiên đấu giá: ra giá (tiền giữ trong ví đến khi kết thúc), seller có thể kết thúc sớm. */
 export function AuctionLiveScreen({ id }: { id: string }) {
+  const insets = useSafeAreaInsets();
+  const { width: SW } = useWindowDimensions();
   const user = useAuthStore((state) => state.user);
   const show = useToastStore((state) => state.show);
   const [auction, setAuction] = useState<Auction | null>(null);
   const [bids, setBids] = useState<Bid[]>([]);
   const [loading, setLoading] = useState(true);
-  const [amount, setAmount] = useState(0);
+  const [step, setStep] = useState(1);
+  const [custom, setCustom] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [wallet, setWallet] = useState<{ available: number; pct: number } | null>(null);
   const [topup, setTopup] = useState<{ required: number; amount: number } | null>(null);
-  // Tiền mình đang giữ trong phiên: bị vượt giá vẫn giữ, ra giá tiếp chỉ trừ thêm phần chênh.
   const [myHeld, setMyHeld] = useState(0);
+  const [liked, setLiked] = useState(false);
+  const [imgIdx, setImgIdx] = useState(0);
   const now = useNow(1000);
 
   const load = useCallback(async () => {
@@ -68,33 +92,57 @@ export function AuctionLiveScreen({ id }: { id: string }) {
     };
   }, [load, loadWallet]);
 
-  if (loading) {
+  const productId = auction?.productId;
+  useEffect(() => {
+    if (!user || !productId) return;
+    let off = false;
+    wishlistApi.check(productId).then((r) => { if (!off) setLiked(r.isInWishlist); }).catch(() => undefined);
+    return () => { off = true; };
+  }, [user, productId]);
+
+  if (loading || !auction) {
     return (
-      <AppScreen>
-        <LoadingState />
-      </AppScreen>
-    );
-  }
-  if (!auction) {
-    return (
-      <AppScreen title="Không tìm thấy phiên">
-        <AppButton title="Quay lại" onPress={() => router.back()} />
-      </AppScreen>
+      <View style={[sty.root, { alignItems: 'center', justifyContent: 'center', gap: 14 }]}>
+        {loading ? (
+          <ActivityIndicator color={ed.primary} />
+        ) : (
+          <>
+            <Text style={sty.cardTitle}>Không tìm thấy phiên đấu giá</Text>
+            <TouchableOpacity style={sty.outlineBtn} onPress={() => router.back()}>
+              <Text style={sty.outlineBtnText}>Quay lại</Text>
+            </TouchableOpacity>
+          </>
+        )}
+      </View>
     );
   }
 
+  const product = auction.product;
+  const images = (product?.images ?? []).map((u) => imageUrl(u)).filter((u): u is string => Boolean(u));
+  const hasBids = bids.length > 0;
   const currentBid = Math.max(auction.currentBid, bids[0]?.amount ?? 0);
-  const minBid = bids.length > 0 ? currentBid + auction.minIncrement : auction.startPrice;
+  const minBid = hasBids ? currentBid + auction.minIncrement : auction.startPrice;
   const live = auction.status === 'LIVE' && new Date(auction.endTime).getTime() > now;
+  const upcoming = auction.status === 'UPCOMING';
   const isOwn = user?.id === auction.sellerId;
-  const leading = bids[0]?.bidderId === user?.id;
-  const cover = imageUrl(auction.product?.images?.[0]);
-  const effective = amount || minBid;
+  const leader = bids[0];
+  const leadingMe = leader?.bidderId === user?.id;
+  const bidders = new Set(bids.map((b) => b.bidderId)).size;
+  const stepValue = (k: number) => (hasBids ? currentBid + auction.minIncrement * k : auction.startPrice + auction.minIncrement * (k - 1));
+  const target = custom ?? stepValue(step);
   const holdFor = (value: number, pct: number) => (pct >= 100 ? value : pct > 0 ? Math.max(10000, Math.round((value * pct) / 100)) : 0);
-  const holdAmount = wallet ? holdFor(effective, wallet.pct) : 0;
-  const extraNeed = Math.max(0, holdAmount - myHeld);
+  const extraNeed = wallet ? Math.max(0, holdFor(target, wallet.pct) - myHeld) : 0;
+  const shopName = sellerDisplayName(auction.seller ?? product?.seller, 'REWORE');
+  const shopAvatar = imageUrl(auction.seller?.avatar ?? product?.seller?.avatar);
+  const timerText = live
+    ? formatCountdown(auction.endTime, now)
+    : upcoming
+      ? `Mở sau ${formatCountdown(auction.startTime, now)}`
+      : auction.status === 'CANCELLED'
+        ? 'Đã huỷ'
+        : 'Đã kết thúc';
 
-  const placeBid = async (value = effective) => {
+  const placeBid = async (value = target) => {
     if (!user) return router.push('/(auth)/login');
     if (value < minBid) return show(`Giá tối thiểu ${vnd(minBid)}.`, 'error');
     setBusy(true);
@@ -102,14 +150,13 @@ export function AuctionLiveScreen({ id }: { id: string }) {
       const res = await bidsApi.create({ auctionId: auction.id, amount: value });
       if (typeof res.totalHeld === 'number') setMyHeld(res.totalHeld);
       show(res.extraHeld ? `Đã ra giá! Trừ thêm ${vnd(res.extraHeld)} từ ví.` : 'Đã ra giá!', 'success');
-      setAmount(0);
+      setCustom(null);
       loadWallet();
       void load();
     } catch (err) {
       if (err instanceof ApiError && err.status === 402) {
-        // Chưa đủ tiền trong ví: mở QR nạp đúng số còn thiếu, nạp xong tự ra giá lại.
+        // Chưa đủ tiền: mở QR nạp đúng phần còn thiếu = (số phải giữ − số đã giữ trong phiên) − số dư khả dụng.
         const res = await walletApi.get().catch(() => null);
-        // Chỉ cần nạp phần còn thiếu = (số phải giữ − số đã giữ trong phiên) − số dư khả dụng.
         const pct = res?.data.depositPercent ?? 100;
         const extra = Math.max(0, holdFor(value, pct) - myHeld);
         const available = res?.data.available ?? res?.data.balance ?? 0;
@@ -125,7 +172,7 @@ export function AuctionLiveScreen({ id }: { id: string }) {
   const endNow = () =>
     Alert.alert(
       'Kết thúc phiên',
-      bids.length > 0 ? `Kết thúc ở giá ${vnd(currentBid)}? Người dẫn đầu thắng, tiền vào ví của bạn.` : 'Chưa có ai ra giá. Kết thúc phiên? Món trở lại cửa hàng.',
+      hasBids ? `Kết thúc ở giá ${vnd(currentBid)}? Người dẫn đầu thắng, tiền vào ví của bạn.` : 'Chưa có ai ra giá. Kết thúc phiên? Món trở lại cửa hàng.',
       [
         { text: 'Không', style: 'cancel' },
         {
@@ -141,92 +188,288 @@ export function AuctionLiveScreen({ id }: { id: string }) {
             }
           },
         },
-      ]
+      ],
     );
 
-  return (
-    <AppScreen title={auction.product?.title ?? 'Phiên đấu giá'} subtitle={auction.seller?.sellerProfile?.shopName ?? auction.seller?.name}>
-      {cover ? <Image source={{ uri: cover }} style={styles.cover} /> : null}
+  const toggleLike = async () => {
+    if (!user) return router.push('/(auth)/login');
+    const was = liked;
+    setLiked(!was);
+    try {
+      if (was) await wishlistApi.remove(auction.productId);
+      else await wishlistApi.add(auction.productId);
+    } catch {
+      setLiked(was);
+    }
+  };
 
-      <BrandGradient style={styles.heroCard}>
-        {live ? (
-          <View style={styles.liveRow}>
-            <PulseDot size={7} color="#FF6B57" />
-            <Text style={styles.liveText}>ĐANG DIỄN RA</Text>
+  const share = () =>
+    Share.share({ message: `${product?.title ?? 'Phiên đấu giá'} — đang đấu giá trên REWORE, giá hiện tại ${vnd(currentBid)}.` }).catch(() => undefined);
+
+  const onImgScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => setImgIdx(Math.round(e.nativeEvent.contentOffset.x / (SW - 40)));
+  const imgW = SW - 40;
+  const showBidBar = live && !isOwn;
+  const showSellerBar = live && isOwn;
+
+  return (
+    <View style={sty.root}>
+      <StatusBar barStyle="dark-content" />
+
+      {/* 1. Thanh trên */}
+      <View style={[sty.header, { paddingTop: insets.top + 8 }]}>
+        <TouchableOpacity style={sty.iconBtn} onPress={() => router.back()} accessibilityLabel="Quay lại">
+          <ArrowLeft size={22} color={ed.onSurface} strokeWidth={2} />
+        </TouchableOpacity>
+        <View style={{ alignItems: 'center', flex: 1 }}>
+          <Text style={sty.headerTitle}>Phòng đấu giá</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+            {live ? (
+              <View style={sty.liveBadge}>
+                <View style={sty.liveDot} />
+                <Text style={sty.liveText}>LIVE</Text>
+              </View>
+            ) : null}
+            <Text style={sty.labelSm}>{hasBids ? `${bidders} người tham gia` : live ? 'Chưa có ai ra giá' : timerText}</Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row' }}>
+          <TouchableOpacity style={sty.iconBtnSm} onPress={share} accessibilityLabel="Chia sẻ">
+            <Share2 size={20} color={ed.onSurface} strokeWidth={2} />
+          </TouchableOpacity>
+          <TouchableOpacity style={sty.iconBtnSm} onPress={toggleLike} accessibilityLabel="Yêu thích">
+            <Heart size={20} color={liked ? ed.error : ed.onSurface} fill={liked ? ed.error : 'transparent'} strokeWidth={2} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 12, gap: 20, paddingBottom: showBidBar ? 210 : showSellerBar ? 120 : 40 }} showsVerticalScrollIndicator={false}>
+        {/* 2. Ảnh sản phẩm */}
+        <View style={[sty.gallery, { width: imgW }]}>
+          <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={onImgScroll}>
+            {(images.length ? images : [null]).map((uri, i) => (
+              <View key={uri ?? i} style={{ width: imgW, aspectRatio: 4 / 4.3 }}>
+                {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: ed.surfaceVariant }]} />}
+              </View>
+            ))}
+          </ScrollView>
+          <LinearGradient pointerEvents="none" colors={['transparent', 'transparent', 'rgba(35,26,17,0.4)']} style={StyleSheet.absoluteFill} />
+          <View style={sty.timerPill}>
+            <Clock size={16} color="#fff" strokeWidth={2} />
+            <Text style={sty.timerText}>{timerText}</Text>
+          </View>
+          {product?.condition ? (
+            <View style={sty.condPill}>
+              <BadgeCheck size={16} color={ed.tertiary} fill={ed.tertiaryFixed} strokeWidth={2} />
+              <Text style={sty.condText}>{CONDITION_VI[product.condition] ?? product.condition}</Text>
+            </View>
+          ) : null}
+          {images.length > 1 ? (
+            <View style={sty.imgDots}>
+              {images.map((u, i) => (
+                <View key={u} style={[sty.imgDot, i === imgIdx && sty.imgDotActive]} />
+              ))}
+            </View>
+          ) : null}
+        </View>
+
+        {/* 3. Thông tin món + shop */}
+        <View style={[sty.card, { gap: 12 }]}>
+          <View>
+            {product?.brand ? <Text style={sty.brand}>{product.brand.toUpperCase()}</Text> : null}
+            <Text style={sty.title}>
+              {product?.title ?? 'Phiên đấu giá'}
+              {product?.size ? ` — Size ${product.size}` : ''}
+            </Text>
+          </View>
+          <View style={sty.divider} />
+          <TouchableOpacity
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+            onPress={() => router.push({ pathname: '/shops/[sellerId]', params: { sellerId: auction.sellerId } })}
+            activeOpacity={0.8}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              {shopAvatar ? (
+                <Image source={{ uri: shopAvatar }} style={sty.shopAvatar} />
+              ) : (
+                <View style={[sty.shopAvatar, { alignItems: 'center', justifyContent: 'center', backgroundColor: ed.primaryFixed }]}>
+                  <Text style={{ fontFamily: fonts.bold, color: ed.primary }}>{shopName[0]?.toUpperCase()}</Text>
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Text style={sty.labelMd} numberOfLines={1}>{shopName}</Text>
+                  {auction.seller?.isVerified ? <BadgeCheck size={16} color={ed.tertiary} fill={ed.tertiaryFixed} strokeWidth={2} /> : null}
+                </View>
+                <Text style={sty.labelSm}>Xem cửa hàng</Text>
+              </View>
+            </View>
+            {typeof auction.seller?.reputation === 'number' ? (
+              <View style={sty.repPill}>
+                <ShieldCheck size={14} color={ed.primary} strokeWidth={2.2} />
+                <Text style={sty.labelMd}>{auction.seller.reputation}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        </View>
+
+        {/* 4. Giá hiện tại */}
+        <View style={[sty.card, { backgroundColor: ed.surfaceLow, gap: 12 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text style={[sty.labelMd, { color: ed.onSurfaceVariant }]}>{auction.status === 'ENDED' && hasBids ? 'Giá chốt' : hasBids ? 'Giá hiện tại' : 'Giá khởi điểm'}</Text>
+            <View style={sty.countPill}>
+              <Text style={sty.labelSm}>{bids.length} lượt ra giá</Text>
+            </View>
+          </View>
+          <Text style={sty.bigPrice}>{vnd(currentBid)}</Text>
+          {leader ? (
+            <View style={sty.leaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <View style={sty.leaderAvatar}>
+                  {imageUrl(leader.bidder?.avatar) ? (
+                    <Image source={{ uri: imageUrl(leader.bidder?.avatar)! }} style={{ width: '100%', height: '100%' }} />
+                  ) : (
+                    <Text style={{ fontFamily: fonts.bold, fontSize: 11, color: ed.primary }}>{(leader.bidder?.name ?? '?')[0]?.toUpperCase()}</Text>
+                  )}
+                </View>
+                <Text style={[sty.labelSm, { color: ed.onSurface, flex: 1 }]} numberOfLines={1}>
+                  <Text style={{ fontFamily: fonts.bold }}>{leadingMe ? 'Bạn' : leader.bidder?.name ?? 'Người mua'}</Text>
+                  {live ? ' đang dẫn đầu' : auction.status === 'ENDED' ? ' thắng phiên' : ' dẫn đầu'}
+                </Text>
+              </View>
+              <View style={sty.leadTag}>
+                <Text style={sty.leadTagText}>{auction.status === 'ENDED' ? 'Thắng' : 'Dẫn đầu'}</Text>
+              </View>
+            </View>
+          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Gavel size={15} color={ed.primary} strokeWidth={2} />
+            <Text style={sty.labelSm}>Bước giá tối thiểu: +{vnd(auction.minIncrement)}</Text>
+          </View>
+        </View>
+
+        {/* Ví: tiền đang giữ trong phiên */}
+        {showBidBar && wallet && wallet.pct > 0 ? (
+          <View style={[sty.card, { gap: 8 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Wallet size={16} color={ed.onSurfaceVariant} strokeWidth={2} />
+                <Text style={sty.labelMd}>Ví của bạn</Text>
+              </View>
+              <TouchableOpacity onPress={() => router.push('/wallet')} hitSlop={8}>
+                <Text style={[sty.labelSm, { color: ed.primary, fontFamily: fonts.semi }]}>Nạp ví ›</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={sty.walletRow}>
+              <View style={sty.walletCell}>
+                <Text style={sty.labelSm}>Đang giữ trong phiên</Text>
+                <Text style={sty.walletVal}>{vnd(myHeld)}</Text>
+              </View>
+              <View style={sty.vDivider} />
+              <View style={sty.walletCell}>
+                <Text style={sty.labelSm}>Ví khả dụng</Text>
+                <Text style={sty.walletVal}>{vnd(wallet.available)}</Text>
+              </View>
+            </View>
+            <Text style={sty.note}>
+              Tiền ra giá được giữ trong phiên; bị vượt giá vẫn giữ nên lần sau chỉ nộp thêm phần chênh. Hết phiên ai giá cao nhất thắng, người thua được hoàn lại toàn bộ.
+            </Text>
           </View>
         ) : null}
-        <Text style={styles.label}>{live ? 'THỜI GIAN CÒN LẠI' : auction.status === 'UPCOMING' ? 'BẮT ĐẦU SAU' : 'TRẠNG THÁI'}</Text>
-        <Text style={styles.timer}>
-          {live ? formatCountdown(auction.endTime, now) : auction.status === 'UPCOMING' ? formatCountdown(auction.startTime, now) : auction.status === 'CANCELLED' ? 'Đã huỷ' : 'Đã kết thúc'}
-        </Text>
-        <Text style={styles.label}>GIÁ HIỆN TẠI</Text>
-        <Text style={styles.price}>{vnd(currentBid)}</Text>
-        <Text style={styles.heroMuted}>
-          {bids.length} lượt ra giá · bước giá {vnd(auction.minIncrement)}
-          {leading ? ' · Bạn đang dẫn đầu' : ''}
-        </Text>
-      </BrandGradient>
 
-      {isOwn ? (
-        live ? <AppButton title={bids.length ? `Kết thúc phiên · chốt ${vnd(currentBid)}` : 'Kết thúc phiên'} onPress={endNow} /> : null
-      ) : live ? (
-        <Card>
-          <Text style={styles.min}>Ra giá tối thiểu {vnd(minBid)}</Text>
-          <View style={styles.quick}>
-            {[1, 2, 5].map((k) => (
-              <Pressable key={k} style={styles.quickBtn} onPress={() => setAmount(currentBid + auction.minIncrement * k)}>
-                <Text style={styles.quickText}>+{num(auction.minIncrement * k)}</Text>
-              </Pressable>
-            ))}
+        {/* 5. Lịch sử ra giá */}
+        <View style={[sty.card, { gap: 6 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+            <Text style={sty.labelMd}>Lịch sử ra giá</Text>
+            {live ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <View style={[sty.liveDot, { backgroundColor: ed.tertiary }]} />
+                <Text style={[sty.labelSm, { color: ed.tertiary }]}>Cập nhật trực tiếp</Text>
+              </View>
+            ) : null}
           </View>
-          <TextInput
-            value={amount ? num(amount) : ''}
-            onChangeText={(v) => setAmount(Number(v.replace(/[^\d]/g, '')) || 0)}
-            placeholder={`Tối thiểu ${num(minBid)}`}
-            placeholderTextColor="#A79A90"
-            keyboardType="number-pad"
-            style={styles.input}
-          />
-          {amount > 0 && amount < minBid ? <Text style={styles.error}>Giá bạn nhập thấp hơn mức tối thiểu {vnd(minBid)}.</Text> : null}
-          {wallet && wallet.pct > 0 ? (
-            <Text style={styles.muted}>
-              {myHeld > 0
-                ? `Đã giữ trong phiên ${vnd(myHeld)} · Ra giá ${vnd(effective)} chỉ trừ thêm ${vnd(extraNeed)}`
-                : `${wallet.pct >= 100 ? 'Số tiền ra giá' : `Tiền cọc ${wallet.pct}%`} = ${vnd(holdAmount)}`}
-              {` · Ví khả dụng ${vnd(wallet.available)}.`}
-              {' Tiền ra giá được giữ trong phiên; bị vượt giá vẫn giữ nên lần sau chỉ nộp thêm phần chênh. Hết phiên ai giá cao nhất thắng, người thua được hoàn lại toàn bộ.'}
+          {bids.length === 0 ? (
+            <Text style={[sty.labelSm, { paddingVertical: 8 }]}>Chưa có ai ra giá. Hãy là người đầu tiên!</Text>
+          ) : (
+            bids.slice(0, 10).map((b, i) => (
+              <View key={b.id} style={[sty.bidRow, i > 0 && sty.bidRowBorder]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                  <View style={[sty.bidDot, { backgroundColor: i === 0 ? ed.tertiary : ed.outlineVariant }]} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={sty.labelMd} numberOfLines={1}>{b.bidderId === user?.id ? 'Bạn' : b.bidder?.name ?? 'Người mua'}</Text>
+                    <Text style={sty.labelSm}>{timeAgo(b.createdAt, now)}</Text>
+                  </View>
+                </View>
+                <Text style={[sty.labelMd, i === 0 ? { color: ed.primary, fontFamily: fonts.extra } : null]}>{vnd(b.amount)}</Text>
+              </View>
+            ))
+          )}
+        </View>
+
+        {product?.description ? (
+          <View style={[sty.card, { gap: 8 }]}>
+            <Text style={sty.labelMd}>Mô tả</Text>
+            <Text style={sty.body}>{product.description}</Text>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      {/* 6. Thanh ra giá cố định */}
+      {showBidBar ? (
+        <View style={[sty.bottomBar, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {STEPS.map((k) => {
+              const active = custom === null && step === k;
+              return (
+                <Pressable key={k} style={[sty.stepChip, active && sty.stepChipActive]} onPress={() => { setCustom(null); setStep(k); }}>
+                  <Text style={[sty.stepText, active && { color: ed.onPrimaryFixedVariant }]}>
+                    {!hasBids && k === 1 ? 'Khởi điểm' : `+${num(hasBids ? auction.minIncrement * k : auction.minIncrement * (k - 1))} ₫`}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={sty.customRow}>
+            <Text style={sty.labelSm}>Giá khác</Text>
+            <TextInput
+              value={custom ? num(custom) : ''}
+              onChangeText={(v) => {
+                const n = Number(v.replace(/[^\d]/g, ''));
+                setCustom(n > 0 ? n : null);
+              }}
+              placeholder={`Tối thiểu ${num(minBid)}`}
+              placeholderTextColor={ed.outline}
+              keyboardType="number-pad"
+              style={sty.customInput}
+            />
+          </View>
+          {user && wallet && wallet.pct > 0 ? (
+            <Text style={[sty.labelSm, { textAlign: 'center' }]}>
+              {target < minBid ? `Giá tối thiểu ${vnd(minBid)}` : extraNeed > 0 ? `Trừ thêm ${vnd(extraNeed)} từ ví` : 'Không trừ thêm tiền từ ví'}
             </Text>
           ) : null}
-          <AppButton title="Ra giá" onPress={() => placeBid()} loading={busy} disabled={effective < minBid} />
-          {wallet && wallet.pct > 0 ? <AppButton title="Nạp ví" variant="ghost" onPress={() => router.push('/wallet')} /> : null}
-        </Card>
-      ) : null}
-
-      <Card>
-        <Text style={styles.sectionTitle}>Lịch sử ra giá</Text>
-        {bids.length === 0 ? (
-          <Text style={styles.muted}>Chưa có ai ra giá. Hãy là người đầu tiên!</Text>
-        ) : (
-          bids.map((bid) => (
-            <View key={bid.id} style={styles.bidRow}>
-              <Text style={styles.bidder}>{bid.bidderId === user?.id ? 'Bạn' : bid.bidder?.name ?? 'Người mua'}</Text>
-              <Text style={styles.bidAmount}>{vnd(bid.amount)}</Text>
-            </View>
-          ))
-        )}
-      </Card>
-
-      {auction.product?.description ? (
-        <Card>
-          <Text style={styles.sectionTitle}>Mô tả</Text>
-          <Text style={styles.desc}>{auction.product.description}</Text>
-        </Card>
+          <TouchableOpacity
+            style={[sty.bidBtn, (busy || target < minBid) && { opacity: 0.6 }]}
+            disabled={busy || target < minBid}
+            onPress={() => placeBid()}
+            activeOpacity={0.9}
+          >
+            {busy ? <ActivityIndicator color="#fff" /> : <Gavel size={20} color="#fff" strokeWidth={2} />}
+            <Text style={sty.bidBtnText}>{user ? `Đặt giá ${vnd(target)}` : 'Đăng nhập để ra giá'}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : showSellerBar ? (
+        <View style={[sty.bottomBar, { paddingBottom: insets.bottom + 16 }]}>
+          <TouchableOpacity style={sty.bidBtn} onPress={endNow} activeOpacity={0.9}>
+            <Gavel size={20} color="#fff" strokeWidth={2} />
+            <Text style={sty.bidBtnText}>{hasBids ? `Kết thúc phiên · chốt ${vnd(currentBid)}` : 'Kết thúc phiên'}</Text>
+          </TouchableOpacity>
+        </View>
       ) : null}
 
       <TopupSheet
         visible={Boolean(topup)}
         required={topup?.required ?? 0}
-        reason="Cần đủ số tiền ra giá trong Ví của tôi. Thắng tự chuyển cho người bán, thua tự hoàn lại."
+        reason="Cần đủ tiền trong Ví của tôi để ra giá. Tiền được giữ trong phiên; không thắng sẽ được hoàn lại."
         action="ra giá"
         onClose={() => setTopup(null)}
         onPaid={() => {
@@ -235,29 +478,93 @@ export function AuctionLiveScreen({ id }: { id: string }) {
           if (value) void placeBid(value);
         }}
       />
-    </AppScreen>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  cover: { width: '100%', height: 340, borderRadius: 24, backgroundColor: colors.card },
-  heroCard: { borderRadius: 24, padding: 18, gap: 4, ...softShadow },
-  liveRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  liveText: { color: '#FFD7CC', fontWeight: '900', fontSize: 11, letterSpacing: 1.5 },
-  label: { color: '#FFD7CC', fontWeight: '800', fontSize: 11, letterSpacing: 1.2 },
-  timer: { color: '#fff', fontWeight: '900', fontSize: 38, fontFamily: 'monospace' },
-  price: { color: '#fff', fontWeight: '900', fontSize: 32 },
-  muted: { color: colors.muted, fontSize: 12, lineHeight: 18 },
-  heroMuted: { color: '#FFE9DE', fontSize: 12, lineHeight: 18 },
-  min: { color: colors.ink, fontWeight: '800' },
-  quick: { flexDirection: 'row', gap: 8 },
-  quickBtn: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: colors.line, paddingVertical: 10, alignItems: 'center', backgroundColor: colors.paper },
-  quickText: { color: colors.ink, fontWeight: '700' },
-  input: { minHeight: 50, borderRadius: 14, borderWidth: 1, borderColor: colors.line, paddingHorizontal: 14, fontSize: 18, fontWeight: '800', color: colors.ink, backgroundColor: '#fff' },
-  error: { color: colors.danger, fontSize: 12 },
-  sectionTitle: { color: colors.ink, fontWeight: '800', fontSize: 16 },
-  bidRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.line },
-  bidder: { color: colors.ink },
-  bidAmount: { color: colors.terracottaDark, fontWeight: '800' },
-  desc: { color: colors.ink, lineHeight: 20 },
+const sty = StyleSheet.create({
+  root: { flex: 1, backgroundColor: ed.surface },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    backgroundColor: 'rgba(255,248,245,0.97)',
+    shadowColor: '#231A11',
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 2,
+    zIndex: 10,
+  },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  iconBtnSm: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { fontFamily: fonts.serifSemi, fontSize: 22, color: ed.onSurface, lineHeight: 28 },
+  liveBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: ed.error, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' },
+  liveText: { fontFamily: fonts.bold, fontSize: 11.5, color: '#fff' },
+  labelSm: { fontFamily: fonts.medium, fontSize: 12, color: ed.onSurfaceVariant },
+  labelMd: { fontFamily: fonts.semi, fontSize: 14, color: ed.onSurface, letterSpacing: 0.3 },
+  body: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: ed.onSurfaceVariant },
+  note: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: ed.onSurfaceVariant },
+
+  gallery: { borderRadius: 12, overflow: 'hidden', backgroundColor: ed.card, ...edShadow },
+  timerPill: { position: 'absolute', top: 14, left: 14, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(35,26,17,0.85)', borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
+  timerText: { fontFamily: fonts.semi, fontSize: 14, color: '#fff', letterSpacing: 0.5, fontVariant: ['tabular-nums'] },
+  condPill: { position: 'absolute', bottom: 14, left: 14, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6 },
+  condText: { fontFamily: fonts.semi, fontSize: 12, color: ed.onSurface },
+  imgDots: { position: 'absolute', bottom: 18, right: 14, flexDirection: 'row', gap: 6 },
+  imgDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
+  imgDotActive: { width: 20, backgroundColor: '#fff' },
+
+  card: { backgroundColor: ed.card, borderRadius: 12, padding: 16, ...edShadow },
+  cardTitle: { fontFamily: fonts.semi, fontSize: 16, color: ed.onSurface },
+  brand: { fontFamily: fonts.semi, fontSize: 14, letterSpacing: 1.2, color: ed.primary },
+  title: { fontFamily: fonts.serifSemi, fontSize: 22, lineHeight: 30, color: ed.onSurface, marginTop: 4 },
+  divider: { height: 1, backgroundColor: 'rgba(219,193,185,0.5)' },
+  shopAvatar: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: ed.surfaceContainer },
+  repPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: ed.surfaceLow, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
+
+  countPill: { backgroundColor: ed.card, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4 },
+  bigPrice: { fontFamily: fonts.serif, fontSize: 32, color: ed.primary, letterSpacing: -0.3, lineHeight: 40 },
+  leaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'rgba(255,255,255,0.8)', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  leaderAvatar: { width: 24, height: 24, borderRadius: 12, overflow: 'hidden', backgroundColor: ed.primaryFixed, alignItems: 'center', justifyContent: 'center' },
+  leadTag: { backgroundColor: ed.tertiaryFixed, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 2 },
+  leadTagText: { fontFamily: fonts.semi, fontSize: 12, color: ed.onTertiaryFixed },
+
+  walletRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: ed.surfaceLow, borderRadius: 12, paddingVertical: 10 },
+  walletCell: { flex: 1, alignItems: 'center', gap: 2 },
+  walletVal: { fontFamily: fonts.bold, fontSize: 15, color: ed.onSurface },
+  vDivider: { width: 1, height: 28, backgroundColor: 'rgba(219,193,185,0.6)' },
+
+  bidRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, gap: 10 },
+  bidRowBorder: { borderTopWidth: 1, borderTopColor: 'rgba(219,193,185,0.4)' },
+  bidDot: { width: 8, height: 8, borderRadius: 4 },
+
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: ed.card,
+    borderTopLeftRadius: 12,
+    borderTopRightRadius: 12,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 10,
+    shadowColor: '#231A11',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -6 },
+    elevation: 12,
+  },
+  stepChip: { flex: 1, minHeight: 38, borderRadius: 99, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, backgroundColor: ed.surfaceLow, borderWidth: 1, borderColor: 'rgba(219,193,185,0.6)' },
+  stepChipActive: { backgroundColor: ed.primaryFixed, borderColor: 'rgba(151,66,38,0.3)' },
+  stepText: { fontFamily: fonts.semi, fontSize: 13, color: ed.onSurface },
+  customRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: 'rgba(219,193,185,0.6)', borderRadius: 12, paddingHorizontal: 12, height: 42 },
+  customInput: { flex: 1, fontFamily: fonts.semi, fontSize: 15, color: ed.onSurface, paddingVertical: 0, textAlign: 'right' },
+  bidBtn: { minHeight: 48, borderRadius: 12, backgroundColor: ed.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  bidBtnText: { fontFamily: fonts.semi, fontSize: 15, color: '#fff', letterSpacing: 0.3 },
+  outlineBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 99, borderWidth: 1, borderColor: ed.onSurface },
+  outlineBtnText: { fontFamily: fonts.semi, fontSize: 14, color: ed.onSurface },
 });

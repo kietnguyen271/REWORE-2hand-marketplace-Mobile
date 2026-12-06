@@ -35,7 +35,8 @@
           "cameraPermission": "REWORE can access your camera so you can capture product and ID images.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-font"
     ]
   }
 }
