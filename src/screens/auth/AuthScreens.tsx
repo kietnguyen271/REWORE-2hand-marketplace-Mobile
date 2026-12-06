@@ -250,6 +250,13 @@ export function VerifyOtpScreen({ initialEmail }: { initialEmail?: string }) {
   const show = useToastStore(s => s.show);
   const [email, setEmail] = useState(initialEmail || pendingOtpEmail || '');
   const [otp, setOtp] = useState('');
+  const [verifyCooldown, setVerifyCooldown] = useState(0);
+
+  useEffect(() => {
+    if (verifyCooldown <= 0) return;
+    const timer = setTimeout(() => setVerifyCooldown(v => v - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [verifyCooldown]);
 
   const submit = async () => {
     if (!email || !otp) { show('Nhập email và mã OTP.', 'error'); return; }
@@ -257,8 +264,9 @@ export function VerifyOtpScreen({ initialEmail }: { initialEmail?: string }) {
     catch (error) { show(getErrorMessage(error), 'error'); }
   };
   const resend = async () => {
+    if (verifyCooldown > 0) return;
     if (!email) { show('Nhập email để gửi lại OTP.', 'error'); return; }
-    try { await resendOtp(email.trim()); show('Đã gửi lại OTP.', 'success'); }
+    try { await resendOtp(email.trim()); show('Đã gửi lại OTP.', 'success'); setVerifyCooldown(60); }
     catch (error) { show(getErrorMessage(error), 'error'); }
   };
 
@@ -278,8 +286,8 @@ export function VerifyOtpScreen({ initialEmail }: { initialEmail?: string }) {
             </View>
             <View style={{ height: 18 }} />
             <PrimaryBtn title="Xác thực" onPress={submit} />
-            <TouchableOpacity style={sty.resendBtn} onPress={resend} activeOpacity={0.7}>
-              <Text style={sty.resendText}>Gửi lại OTP</Text>
+            <TouchableOpacity style={sty.resendBtn} onPress={resend} activeOpacity={0.7} disabled={verifyCooldown > 0}>
+              <Text style={sty.resendText}>{verifyCooldown > 0 ? `Gửi lại OTP sau 00:${String(verifyCooldown).padStart(2, '0')}` : 'Gửi lại OTP'}</Text>
             </TouchableOpacity>
           </View>
           <View style={sty.footer}>
